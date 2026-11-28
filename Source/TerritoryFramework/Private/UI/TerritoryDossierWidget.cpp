@@ -77,9 +77,43 @@ void UTerritoryDossierWidget::NativeConstruct()
 	Super::NativeConstruct();
 	BuildNativeLayout();
 	RefreshDossier();
+	// The dashboard seats three columns; the first pass after construct decides whether this
+	// widget is wide enough for them, and NativeTick re-checks whenever that answer changes.
+	LastDashboardWidth = -1.f;
+	UpdateDashboardResponsiveness();
 	if (DossierReveal)
 	{
 		PlayAnimation(DossierReveal);
+	}
+}
+
+void UTerritoryDossierWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateDashboardResponsiveness();
+}
+
+void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
+{
+	// GetCachedGeometry is empty before the first paint, so a zero width means "not measured
+	// yet" rather than "very narrow": collapsing on it would flash the pages' previews away
+	// and back on every open.
+	const float Width = GetCachedGeometry().GetLocalSize().X;
+	if (Width <= 0.f || FMath::IsNearlyEqual(Width, LastDashboardWidth, 1.f))
+	{
+		return;
+	}
+	LastDashboardWidth = Width;
+
+	const bool bSeatsPreviews = Width >= DashboardPreviewMinimumWidth;
+	const ESlateVisibility PreviewVisibility = bSeatsPreviews ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	if (RightColumn)
+	{
+		RightColumn->SetVisibility(PreviewVisibility);
+	}
+	if (DashboardBottomRow)
+	{
+		DashboardBottomRow->SetVisibility(PreviewVisibility);
 	}
 }
 
@@ -101,6 +135,14 @@ void UTerritoryDossierWidget::NativeDestruct()
 		}
 	}
 	BoundFilterChips.Reset();
+	for (const TObjectPtr<UNarrativeCommonButtonBase>& Action : BoundActionButtons)
+	{
+		if (Action)
+		{
+			Action->OnClicked().RemoveAll(this);
+		}
+	}
+	BoundActionButtons.Reset();
 	HistoryListEntries.Reset();
 	CollectibleTileEntries.Reset();
 	AchievementTileEntries.Reset();
@@ -123,6 +165,16 @@ void UTerritoryDossierWidget::BuildNativeLayout()
 	BindFilterChip(Btn_FilterStealth, ETerritoryDossierCategory::Stealth);
 	BindFilterChip(Btn_FilterDiplomacy, ETerritoryDossierCategory::Diplomacy);
 	BindFilterChip(Btn_FilterTales, ETerritoryDossierCategory::Tales);
+
+	// The dashboard's own affordances. Each one is a real action on this screen: the two "view
+	// all" buttons switch the drawer, and load-more extends the list rather than pretending a
+	// capped list is the whole ledger.
+	BindActionButton(Btn_RelationshipsViewAll, LOCTEXT("DossierViewAllRelationships", "View all"),
+		&UTerritoryDossierWidget::HandleRelationshipsTabClicked);
+	BindActionButton(Btn_AchievementsViewAll, LOCTEXT("DossierViewAllAchievements", "View all achievements"),
+		&UTerritoryDossierWidget::HandleAchievementsTabClicked);
+	BindActionButton(Btn_LoadMore, LOCTEXT("DossierLoadMore", "Load more"),
+		&UTerritoryDossierWidget::HandleLoadMoreClicked);
 
 	// UListViewBase keeps EntryWidgetClass protected and only exposes GetEntryWidgetClass() to the
 	// editor, so the entry widget is authored on the list itself. The shell cannot complete that
@@ -149,7 +201,7 @@ void UTerritoryDossierWidget::BindTabButton(UNarrativeCommonButtonBase* Button, 
 
 	// The project writes every territory button label in C++ (the authored WBP only carries the
 	// placeholder), so each tab gets its localised drawer name here rather than in the asset.
-	Button->SetButtonText(GetDossierDrawerText(Drawer));
+	Button->SetButtonText(GetDossierDrawerNavText(Drawer));
 
 	switch (Drawer)
 	{
@@ -194,6 +246,21 @@ void UTerritoryDossierWidget::BindFilterChip(UNarrativeCommonButtonBase* Button,
 	BoundFilterChips.Add(Button);
 }
 
+void UTerritoryDossierWidget::BindActionButton(UNarrativeCommonButtonBase* Button, const FText& Label,
+	void (UTerritoryDossierWidget::*Handler)())
+{
+	if (!Button || BoundActionButtons.Contains(Button))
+	{
+		return;
+	}
+
+	// Same convention as the tabs and chips: the label is written here so the localisation of
+	// this screen stays in the class that owns its behaviour.
+	Button->SetButtonText(Label);
+	Button->OnClicked().AddUObject(this, Handler);
+	BoundActionButtons.Add(Button);
+}
+
 void UTerritoryDossierWidget::RefreshFilterChips()
 {
 	// The active chip is disabled rather than restyled: the shell reads every filter state from
@@ -224,10 +291,37 @@ void UTerritoryDossierWidget::RefreshFilterChips()
 
 void UTerritoryDossierWidget::HandleFilterChipClicked(ETerritoryDossierCategory Category)
 {
+	// Switching the filter starts the list over at one page: keeping a grown limit across
+	// filters would make the same filter show a different number of rows each time.
+	HistoryRowLimit = HistoryPageSize;
 	SetDossierCategory(Category);
 }
 
-void UTerritoryDossierWidget::FillHistoryList(const TArray<FTerritoryDossierRecordView>& Records)
+void UTerritoryDossierWidget::HandleLoadMoreClicked()
+{
+	HistoryRowLimit += HistoryPageSize;
+	RefreshDossier();
+}
+
+void UTerritoryDossierWidget::RefreshHistoryPaging(int32 MatchCount)
+{
+	if (LoadMoreRow)
+	{
+		// The row is only there when there is something more to show, so a finished list looks
+		// finished instead of offering a button that would do nothing.
+		LoadMoreRow->SetVisibility(MatchCount > HistoryRowLimit
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (Btn_LoadMore && MatchCount > HistoryRowLimit)
+	{
+		Btn_LoadMore->SetButtonText(FText::Format(
+			LOCTEXT("DossierLoadMoreCount", "Load more ({0} of {1} shown)"),
+			FText::AsNumber(HistoryRowLimit),
+			FText::AsNumber(MatchCount)));
+	}
+}
+
+void UTerritoryDossierWidget::FillHistoryList(const TArray<FTerritoryDossierRecordView>& Records, int32 Limit)
 {
 	if (!HistoryList)
 	{
@@ -236,15 +330,23 @@ void UTerritoryDossierWidget::FillHistoryList(const TArray<FTerritoryDossierReco
 
 	HistoryListEntries.Reset();
 	TArray<UObject*> Items;
-	Items.Reserve(Records.Num());
+	Items.Reserve(Limit > 0 ? FMath::Min(Limit, Records.Num()) : Records.Num());
 
+	int32 Added = 0;
 	for (const FTerritoryDossierRecordView& Record : Records)
 	{
+		if (Limit > 0 && Added >= Limit)
+		{
+			// The ledger keeps more than the list shows; Load More is what reveals the rest.
+			break;
+		}
+
 		// Outer is this widget so the entries live exactly as long as the screen that shows them.
 		UTerritoryDossierEntryObject* Entry = NewObject<UTerritoryDossierEntryObject>(this);
 		Entry->SetDossierRecord(Record);
 		HistoryListEntries.Add(Entry);
 		Items.Add(Entry);
+		++Added;
 	}
 
 	// SetListItems clears first, so a refresh never stacks a second copy of the history.
@@ -253,39 +355,49 @@ void UTerritoryDossierWidget::FillHistoryList(const TArray<FTerritoryDossierReco
 
 void UTerritoryDossierWidget::FillCollectiblesGrid()
 {
-	if (!CollectiblesGrid && !CollectiblesProgressText)
+	FillCollectibleTiles(CollectiblesGrid, CollectiblesProgressText, 0);
+}
+
+void UTerritoryDossierWidget::FillCollectibleTiles(UTileView* Target, UTextBlock* ProgressTarget, int32 Limit)
+{
+	if (!Target && !ProgressTarget)
 	{
 		return;
 	}
 
 	const FTerritoryCollectibleProgress Progress = GetCollectibleProgressSnapshot(this);
 
-	if (CollectiblesProgressText)
+	if (ProgressTarget)
 	{
-		CollectiblesProgressText->SetText(GetCollectibleProgressText(Progress));
+		ProgressTarget->SetText(GetCollectibleProgressText(Progress));
 	}
 
-	if (!CollectiblesGrid)
+	if (!Target)
 	{
 		return;
 	}
 
-	if (CollectiblesGrid->GetEntryWidgetClass() == nullptr)
+	if (Target->GetEntryWidgetClass() == nullptr)
 	{
 		// A list with no entry class renders nothing at all, and C++ cannot set it
 		// (UListViewBase::EntryWidgetClass is protected, and there is no setter), so name the
 		// asset the designer is expected to assign instead of leaving a silently empty grid.
 		UE_LOG(LogTerritory, Warning,
-			TEXT("[Dossier] %s exposes a collectibles TileView with no entry widget class. ")
+			TEXT("[Dossier] %s exposes collectibles TileView '%s' with no entry widget class. ")
 			TEXT("Assign %s to it, or the grid renders nothing."),
 			*GetNameSafe(this),
+			*GetNameSafe(Target),
 			CollectibleTileWidgetClass
 				? *CollectibleTileWidgetClass->GetPathName()
 				: TEXT("/Game/TerritoryFramework/UI/WBP_CollectibleTile"));
 		return;
 	}
 
-	CollectibleTileEntries.Reset();
+	// The dashboard preview keeps its own strong reference: the page grid and the preview show
+	// the same tiles but are separate item arrays, and clearing one must not strand the other.
+	TArray<TObjectPtr<UTerritoryCollectibleTileObject>>& Entries =
+		(Target == CollectiblesPreviewGrid) ? CollectiblePreviewTileEntries : CollectibleTileEntries;
+	Entries.Reset();
 	TArray<UObject*> Items;
 
 	const UTerritoryCollectibleSubsystem* Collectibles = GetCollectibleSubsystem(this);
@@ -293,18 +405,25 @@ void UTerritoryDossierWidget::FillCollectiblesGrid()
 		? Collectibles->BuildCollectibleViews()
 		: TArray<FTerritoryCollectibleView>();
 
-	Items.Reserve(Views.Num());
+	Items.Reserve(Limit > 0 ? FMath::Min(Limit, Views.Num()) : Views.Num());
+	int32 Added = 0;
 	for (const FTerritoryCollectibleView& View : Views)
 	{
+		if (Limit > 0 && Added >= Limit)
+		{
+			break;
+		}
+
 		// Same ownership rule as the history entries: the tile view holds them only while they
 		// are in its item array, so the shell keeps the strong reference.
 		UTerritoryCollectibleTileObject* Entry = NewObject<UTerritoryCollectibleTileObject>(this);
 		Entry->SetCollectibleView(View);
-		CollectibleTileEntries.Add(Entry);
+		Entries.Add(Entry);
 		Items.Add(Entry);
+		++Added;
 	}
 
-	CollectiblesGrid->SetListItems(Items);
+	Target->SetListItems(Items);
 }
 
 FText UTerritoryDossierWidget::GetCollectibleProgressText(const FTerritoryCollectibleProgress& Progress)
@@ -344,38 +463,46 @@ UTerritoryCollectibleSubsystem* UTerritoryDossierWidget::GetCollectibleSubsystem
 
 void UTerritoryDossierWidget::FillAchievementsGrid()
 {
-	if (!AchievementsGrid && !AchievementsProgressText)
+	FillAchievementTiles(AchievementsGrid, AchievementsProgressText, 0);
+}
+
+void UTerritoryDossierWidget::FillAchievementTiles(UTileView* Target, UTextBlock* ProgressTarget, int32 Limit)
+{
+	if (!Target && !ProgressTarget)
 	{
 		return;
 	}
 
 	const FTerritoryAchievementSummary Summary = GetAchievementProgressSnapshot(this);
 
-	if (AchievementsProgressText)
+	if (ProgressTarget)
 	{
-		AchievementsProgressText->SetText(GetAchievementProgressText(Summary));
+		ProgressTarget->SetText(GetAchievementProgressText(Summary));
 	}
 
-	if (!AchievementsGrid)
+	if (!Target)
 	{
 		return;
 	}
 
-	if (AchievementsGrid->GetEntryWidgetClass() == nullptr)
+	if (Target->GetEntryWidgetClass() == nullptr)
 	{
 		// Same contract as the collectibles grid: EntryWidgetClass is protected and has no
 		// setter, and a list without one renders nothing, so name the asset to assign.
 		UE_LOG(LogTerritory, Warning,
-			TEXT("[Dossier] %s exposes an achievements TileView with no entry widget class. ")
+			TEXT("[Dossier] %s exposes achievements TileView '%s' with no entry widget class. ")
 			TEXT("Assign %s to it, or the grid renders nothing."),
 			*GetNameSafe(this),
+			*GetNameSafe(Target),
 			AchievementTileWidgetClass
 				? *AchievementTileWidgetClass->GetPathName()
 				: TEXT("/Game/TerritoryFramework/UI/WBP_AchievementTile"));
 		return;
 	}
 
-	AchievementTileEntries.Reset();
+	TArray<TObjectPtr<UTerritoryAchievementTileObject>>& Entries =
+		(Target == AchievementsPreviewGrid) ? AchievementPreviewTileEntries : AchievementTileEntries;
+	Entries.Reset();
 	TArray<UObject*> Items;
 
 	const UTerritoryAchievementSubsystem* Achievements = GetAchievementSubsystem(this);
@@ -383,18 +510,25 @@ void UTerritoryDossierWidget::FillAchievementsGrid()
 		? Achievements->BuildAchievementViews()
 		: TArray<FTerritoryAchievementView>();
 
-	Items.Reserve(Views.Num());
+	Items.Reserve(Limit > 0 ? FMath::Min(Limit, Views.Num()) : Views.Num());
+	int32 Added = 0;
 	for (const FTerritoryAchievementView& View : Views)
 	{
+		if (Limit > 0 && Added >= Limit)
+		{
+			break;
+		}
+
 		// Same ownership rule as the history and collectible entries: the tile view only
 		// holds its items while they sit in its item array, so the shell keeps them alive.
 		UTerritoryAchievementTileObject* Entry = NewObject<UTerritoryAchievementTileObject>(this);
 		Entry->SetAchievementView(View);
-		AchievementTileEntries.Add(Entry);
+		Entries.Add(Entry);
 		Items.Add(Entry);
+		++Added;
 	}
 
-	AchievementsGrid->SetListItems(Items);
+	Target->SetListItems(Items);
 }
 
 FText UTerritoryDossierWidget::GetAchievementProgressText(const FTerritoryAchievementSummary& Summary)
@@ -601,6 +735,42 @@ FText UTerritoryDossierWidget::GetDossierDrawerText(ETerritoryDossierDrawer Draw
 	}
 }
 
+FText UTerritoryDossierWidget::GetDossierDrawerNavText(ETerritoryDossierDrawer Drawer)
+{
+	// The reference layout labels each navigation entry with a title and a one-line promise of
+	// what the page holds. Both lines are written here, in the same place as every other label
+	// this screen owns, so a designer who swaps the button art still gets the copy.
+	FText Subtitle;
+	switch (Drawer)
+	{
+	case ETerritoryDossierDrawer::Collectibles:
+		Subtitle = LOCTEXT("DossierNavCollectiblesSub", "Found items");
+		break;
+	case ETerritoryDossierDrawer::Relationships:
+		Subtitle = LOCTEXT("DossierNavRelationshipsSub", "Allies & factions");
+		break;
+	case ETerritoryDossierDrawer::Logs:
+		Subtitle = LOCTEXT("DossierNavLogsSub", "System & world logs");
+		break;
+	case ETerritoryDossierDrawer::Statistics:
+		Subtitle = LOCTEXT("DossierNavStatisticsSub", "Your progress");
+		break;
+	case ETerritoryDossierDrawer::Achievements:
+		Subtitle = LOCTEXT("DossierNavAchievementsSub", "Milestones");
+		break;
+	case ETerritoryDossierDrawer::Lore:
+		Subtitle = LOCTEXT("DossierNavLoreSub", "Readings & notes");
+		break;
+	case ETerritoryDossierDrawer::History:
+	default:
+		Subtitle = LOCTEXT("DossierNavHistorySub", "Events & actions");
+		break;
+	}
+
+	return FText::Format(LOCTEXT("DossierNavEntryFmt", "{0}\n{1}"),
+		GetDossierDrawerText(Drawer), Subtitle);
+}
+
 FText UTerritoryDossierWidget::GetDossierPlaceholderText(ETerritoryDossierDrawer Drawer)
 {
 	switch (Drawer)
@@ -704,7 +874,7 @@ void UTerritoryDossierWidget::RefreshDossier()
 		// The VerticalBox below stays the fallback for a WBP that authors plain rows instead,
 		// and preferring it starved the ListView whenever a WBP authored both - which is
 		// exactly the shape the authored shell ships, so the history page rendered empty.
-		FillHistoryList(Records);
+		FillHistoryList(Records, HistoryRowLimit);
 	}
 
 	else if (HistoryEntries)
@@ -739,27 +909,58 @@ void UTerritoryDossierWidget::RefreshDossier()
 
 	// The counters move as facts are recorded, so the header is rewritten with the rows.
 	WriteHeaderText();
+	// The timeline shows a page at a time, so the paging row learns how many facts matched.
+	RefreshHistoryPaging(Records.Num());
 	RefreshLogs();
 	RefreshStatistics();
 	FillCollectiblesGrid();
 	FillAchievementsGrid();
 	FillRelationshipsList();
 	FillLoreList();
+	RefreshDashboardPreviews();
+}
+
+void UTerritoryDossierWidget::RefreshDashboardPreviews()
+{
+	// The dashboard panels summarise the same authority the pages read, only shorter: four
+	// collectibles, four remembered people, the newest four log lines, four counters and four
+	// milestones. Nothing here is a second source of truth - each preview calls the same
+	// filler the full page calls, with a limit. A WBP that authors no previews simply does
+	// nothing here.
+	FillCollectibleTiles(CollectiblesPreviewGrid, CollectiblesPreviewProgressText, DashboardPreviewTiles);
+	FillAchievementTiles(AchievementsPreviewGrid, AchievementsPreviewProgressText, DashboardPreviewTiles);
+	FillRelationshipRows(RelationshipsPreviewEntries, DashboardPreviewRows);
+	RefreshLogRows(LogsPreviewEntries, DashboardPreviewRows, /*bNewestFirst=*/true);
+	RefreshStatisticRows(StatisticsPreviewEntries, /*EmptyText=*/nullptr, /*bIncludeTitle=*/false, DashboardPreviewRows);
+
+	if (RelationshipsPreviewProgressText)
+	{
+		RelationshipsPreviewProgressText->SetText(
+			GetRelationshipSummaryText(UTerritoryRelationshipLibrary::GetSummary(this)));
+	}
 }
 
 void UTerritoryDossierWidget::RefreshLogs()
 {
-	if (!LogsEntries)
+	RefreshLogRows(LogsEntries, 0, false);
+}
+
+void UTerritoryDossierWidget::RefreshLogRows(UVerticalBox* Target, int32 Limit, bool bNewestFirst)
+{
+	if (!Target)
 	{
 		return;
 	}
 
-	LogsEntries->ClearChildren();
+	Target->ClearChildren();
+
+	// Only the page owns the empty-state copy; the dashboard panel is summarised by its header.
+	const bool bIsPage = (Target == LogsEntries);
 
 	const TArray<FTerritoryDossierRecordView> Records = GetHistoryRecords();
 	if (Records.Num() == 0)
 	{
-		if (LogsEmptyText)
+		if (bIsPage && LogsEmptyText)
 		{
 			LogsEmptyText->SetText(GetHistoryEmptyStateText());
 			LogsEmptyText->SetVisibility(ESlateVisibility::Visible);
@@ -767,15 +968,26 @@ void UTerritoryDossierWidget::RefreshLogs()
 		return;
 	}
 
-	if (LogsEmptyText)
+	if (bIsPage && LogsEmptyText)
 	{
 		LogsEmptyText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
 	// The log lines are written from the same ledger rows the History page lists, so a player who
 	// reads the log and a player who reads the history can never be told two different stories.
-	for (const FTerritoryDossierRecordView& View : Records)
+	// The dashboard asks for the newest few, which is why this can walk the window backwards.
+	const int32 Step = bNewestFirst ? -1 : 1;
+	int32 Index = bNewestFirst ? Records.Num() - 1 : 0;
+	int32 Added = 0;
+	for (; Index >= 0 && Index < Records.Num(); Index += Step)
 	{
+		if (Limit > 0 && Added >= Limit)
+		{
+			break;
+		}
+
+		const FTerritoryDossierRecordView& View = Records[Index];
+
 		UTextBlock* Line = WidgetTree ? WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass()) : nullptr;
 		if (!Line)
 		{
@@ -787,38 +999,45 @@ void UTerritoryDossierWidget::RefreshLogs()
 			FText::AsNumber(FMath::RoundToInt(View.GameTimeSeconds)),
 			GetDossierCategoryText(View.Category),
 			GetEvidenceHeadlineText(View)));
-		if (LogsEmptyText)
+		if (const UTextBlock* Reference = LogsEmptyText ? LogsEmptyText.Get() : HistoryEmptyText.Get())
 		{
-			Line->SetFont(LogsEmptyText->GetFont());
+			Line->SetFont(Reference->GetFont());
 		}
-		LogsEntries->AddChildToVerticalBox(Line);
+		Target->AddChildToVerticalBox(Line);
+		++Added;
 	}
 }
 
 void UTerritoryDossierWidget::RefreshStatistics()
 {
-	if (!StatisticsEntries)
+	RefreshStatisticRows(StatisticsEntries, StatisticsEmptyText, true, 0);
+}
+
+void UTerritoryDossierWidget::RefreshStatisticRows(UVerticalBox* Target, UTextBlock* EmptyText,
+	bool bIncludeTitle, int32 Limit)
+{
+	if (!Target)
 	{
 		return;
 	}
 
-	StatisticsEntries->ClearChildren();
+	Target->ClearChildren();
 
 	const FTerritoryDossierLedgerState State = GetDossierLedgerState();
 	if (!State.bLedgerReady)
 	{
 		// Showing zeros here would read as "nothing ever happened" instead of "not known yet".
-		if (StatisticsEmptyText)
+		if (EmptyText)
 		{
-			StatisticsEmptyText->SetText(GetDossierPlaceholderText(ETerritoryDossierDrawer::Statistics));
-			StatisticsEmptyText->SetVisibility(ESlateVisibility::Visible);
+			EmptyText->SetText(GetDossierPlaceholderText(ETerritoryDossierDrawer::Statistics));
+			EmptyText->SetVisibility(ESlateVisibility::Visible);
 		}
 		return;
 	}
 
-	if (StatisticsEmptyText)
+	if (EmptyText)
 	{
-		StatisticsEmptyText->SetVisibility(ESlateVisibility::Collapsed);
+		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
 	TMap<FGameplayTag, int32> CountsByTag;
@@ -833,39 +1052,45 @@ void UTerritoryDossierWidget::RefreshStatistics()
 	}
 
 	// A page of bare numbers reads as debug output, so it gets a title the way the other pages do.
-	if (WidgetTree)
+	// The dashboard preview is titled by its own panel header, so it asks for no title row.
+	if (bIncludeTitle && WidgetTree)
 	{
 		if (UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass()))
 		{
+			const UTextBlock* Reference = EmptyText ? EmptyText : HistoryEmptyText.Get();
 			Title->SetText(LOCTEXT("DossierStatisticsTitle", "Campaign statistics"));
-			if (StatisticsEmptyText)
+			if (Reference)
 			{
-				Title->SetFont(StatisticsEmptyText->GetFont());
+				Title->SetFont(Reference->GetFont());
 			}
 			Title->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 1.f)));
-			if (UVerticalBoxSlot* TitleSlot = StatisticsEntries->AddChildToVerticalBox(Title))
+			if (UVerticalBoxSlot* TitleSlot = Target->AddChildToVerticalBox(Title))
 			{
 				TitleSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 			}
 		}
 	}
 
-	if (UWidget* Row = BuildStatisticRow(LOCTEXT("DossierStatRecorded", "Facts recorded"), FText::AsNumber(State.TotalRecordedCount)))
+	// One place counts the rows that made it into the target, so the limit is honoured by every
+	// caller without each of them re-checking it.
+	int32 Added = 0;
+	auto AddRow = [this, Target, Limit, &Added](const FText& Label, const FText& Value)
 	{
-		StatisticsEntries->AddChildToVerticalBox(Row);
-	}
-	if (UWidget* Row = BuildStatisticRow(LOCTEXT("DossierStatKept", "Facts kept in this window"), FText::AsNumber(State.RetainedCount)))
-	{
-		StatisticsEntries->AddChildToVerticalBox(Row);
-	}
-	if (UWidget* Row = BuildStatisticRow(LOCTEXT("DossierStatTrimmed", "Facts trimmed by the retention limit"), FText::AsNumber(State.EvictedCount)))
-	{
-		StatisticsEntries->AddChildToVerticalBox(Row);
-	}
-	if (UWidget* Row = BuildStatisticRow(LOCTEXT("DossierStatWeight", "Recorded weight"), FText::AsNumber(TotalWeight)))
-	{
-		StatisticsEntries->AddChildToVerticalBox(Row);
-	}
+		if (Limit > 0 && Added >= Limit)
+		{
+			return;
+		}
+		if (UWidget* Row = BuildStatisticRow(Label, Value))
+		{
+			Target->AddChildToVerticalBox(Row);
+			++Added;
+		}
+	};
+
+	AddRow(LOCTEXT("DossierStatRecorded", "Facts recorded"), FText::AsNumber(State.TotalRecordedCount));
+	AddRow(LOCTEXT("DossierStatKept", "Facts kept in this window"), FText::AsNumber(State.RetainedCount));
+	AddRow(LOCTEXT("DossierStatTrimmed", "Facts trimmed by the retention limit"), FText::AsNumber(State.EvictedCount));
+	AddRow(LOCTEXT("DossierStatWeight", "Recorded weight"), FText::AsNumber(TotalWeight));
 
 	// One row per fact type that actually happened. Nothing is invented for a type with no rows.
 	CountsByTag.KeySort([](const FGameplayTag& A, const FGameplayTag& B) { return A.ToString() < B.ToString(); });
@@ -874,22 +1099,24 @@ void UTerritoryDossierWidget::RefreshStatistics()
 		FTerritoryDossierRecordView Sample;
 		Sample.EvidenceTag = Pair.Key;
 		Sample.Category = ResolveDossierCategory(Pair.Key);
-		if (UWidget* Row = BuildStatisticRow(GetEvidenceHeadlineText(Sample), FText::AsNumber(Pair.Value)))
-		{
-			StatisticsEntries->AddChildToVerticalBox(Row);
-		}
+		AddRow(GetEvidenceHeadlineText(Sample), FText::AsNumber(Pair.Value));
 	}
 }
 
 void UTerritoryDossierWidget::FillRelationshipsList()
 {
-	if (!RelationshipsEntries)
+	FillRelationshipRows(RelationshipsEntries, 0);
+}
+
+void UTerritoryDossierWidget::FillRelationshipRows(UVerticalBox* Target, int32 Limit)
+{
+	if (!Target)
 	{
 		// The page has no authored list, so the designer's placeholder text stays.
 		return;
 	}
 
-	RelationshipsEntries->ClearChildren();
+	Target->ClearChildren();
 
 	const TArray<FTerritoryRelationshipFactionView> Factions =
 		UTerritoryRelationshipLibrary::BuildFactionRows(this);
@@ -900,6 +1127,11 @@ void UTerritoryDossierWidget::FillRelationshipsList()
 
 	for (const FTerritoryRelationshipFactionView& Faction : Factions)
 	{
+		if (Limit > 0 && RowCount >= Limit)
+		{
+			break;
+		}
+
 		// The detail line reports only what a system owns. A missing subject faction is
 		// not "Neutral": nothing has been chosen yet, and saying Neutral would be a claim.
 		TArray<FString> Parts;
@@ -926,13 +1158,18 @@ void UTerritoryDossierWidget::FillRelationshipsList()
 			FText::FromString(FString::Join(Parts, TEXT("  |  "))),
 			FLinearColor(0.902f, 0.824f, 0.478f, 1.f)))
 		{
-			RelationshipsEntries->AddChildToVerticalBox(Row);
+			Target->AddChildToVerticalBox(Row);
 			++RowCount;
 		}
 	}
 
 	for (const FTerritoryRelationshipSubjectView& Subject : Subjects)
 	{
+		if (Limit > 0 && RowCount >= Limit)
+		{
+			break;
+		}
+
 		// The row reports facts and recorded choices side by side: a person the campaign has
 		// only ever made choices about still belongs here, and then the fact columns are
 		// simply absent rather than printing a zero that looks like "nothing happened".
@@ -964,9 +1201,16 @@ void UTerritoryDossierWidget::FillRelationshipsList()
 		if (UWidget* Row = BuildTwoLineRow(Subject.SubjectName, Detail,
 			FLinearColor(0.729f, 0.792f, 0.757f, 1.f)))
 		{
-			RelationshipsEntries->AddChildToVerticalBox(Row);
+			Target->AddChildToVerticalBox(Row);
 			++RowCount;
 		}
+	}
+
+	// Only the page owns the header line and the placeholder copy; a dashboard preview is
+	// summarised by its own panel header and must not overwrite the page's state.
+	if (Target != RelationshipsEntries)
+	{
+		return;
 	}
 
 	if (RelationshipsProgressText)

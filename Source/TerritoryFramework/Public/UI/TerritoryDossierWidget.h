@@ -66,6 +66,13 @@ public:
 	static FText GetDossierDrawerText(ETerritoryDossierDrawer Drawer);
 
 	/**
+	 * Navigation label for a drawer: the drawer name on the first line and a one-line
+	 * description on the second, the way the reference sidebar labels each entry.
+	 */
+	UFUNCTION(BlueprintPure, Category="Territory|Dossier")
+	static FText GetDossierDrawerNavText(ETerritoryDossierDrawer Drawer);
+
+	/**
 	 * What a drawer without backing data says. Batch 1 explains the gap instead of drawing
 	 * placeholder rows that a player would read as real history.
 	 */
@@ -137,6 +144,7 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void NativeDestruct() override;
 
 	/** History | Notes | Collectibles | Relationships, in that order. */
@@ -266,6 +274,71 @@ protected:
 	TSubclassOf<UTerritoryAchievementTileWidget> AchievementTileWidgetClass;
 
 	/**
+	 * Dashboard previews. The reference layout shows the History timeline in the middle with the
+	 * collection, the people and the newest log lines beside and below it; each of these is the
+	 * same read model the full page reads, capped so the dashboard stays a summary. A WBP that
+	 * authors none of them keeps the single-page layout it has today.
+	 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTileView> CollectiblesPreviewGrid;
+
+	/** "x of y found" line beside the preview grid. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> CollectiblesPreviewProgressText;
+
+	/** Preview of the people the campaign remembers, standing included. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UVerticalBox> RelationshipsPreviewEntries;
+
+	/** Header line beside the relationships preview: how many people, and why it may be unknown. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelationshipsPreviewProgressText;
+
+	/** Preview of the newest log lines, newest first. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UVerticalBox> LogsPreviewEntries;
+
+	/** Preview of the ledger counters. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UVerticalBox> StatisticsPreviewEntries;
+
+	/** Preview of the milestones the campaign holds. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTileView> AchievementsPreviewGrid;
+
+	/** "x of y earned" line beside the achievements preview. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> AchievementsPreviewProgressText;
+
+	/** "View all" affordance on the relationships preview; switches to that drawer. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelationshipsViewAll;
+
+	/** "View all" affordance on the achievements preview; switches to that drawer. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_AchievementsViewAll;
+
+	/**
+	 * Extends the History list by one page. The ledger can hold hundreds of facts, and a list
+	 * that silently ends is indistinguishable from one that lost rows, so the button is only
+	 * shown while the filtered ledger really holds more rows than the list is showing.
+	 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_LoadMore;
+
+	/** Row that hosts the load-more button, hidden when the list already shows everything. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> LoadMoreRow;
+
+	/** Column that hosts the dashboard's collectible and relationship previews. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> RightColumn;
+
+	/** Row that hosts the dashboard's log, statistic and achievement previews. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> DashboardBottomRow;
+
+	/**
 	 * Optional Relationships page. Rows are built at runtime from the diplomacy authority
 	 * and the evidence ledger, so the page needs no authored row asset; a designer who
 	 * authors neither of these two widgets keeps the page's honest placeholder text.
@@ -303,6 +376,22 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNarrativeCommonButtonBase>> BoundFilterChips;
 
+	/** Dashboard affordances this instance bound (view all, load more), unbound on destruct. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNarrativeCommonButtonBase>> BoundActionButtons;
+
+	/** How many History rows one page of the list shows before Load More asks for more. */
+	static constexpr int32 HistoryPageSize = 20;
+
+	/** Rows the list currently shows. Grows by HistoryPageSize each time Load More is pressed. */
+	int32 HistoryRowLimit = HistoryPageSize;
+
+	/** Rows a dashboard preview panel shows, so the panels stay summaries. */
+	static constexpr int32 DashboardPreviewRows = 4;
+
+	/** Tiles a dashboard preview grid shows. */
+	static constexpr int32 DashboardPreviewTiles = 4;
+
 	/**
 	 * Entries handed to HistoryList. Kept as a strong reference because the list view owns them
 	 * only for as long as they are in its item array.
@@ -318,11 +407,26 @@ private:
 	TArray<TObjectPtr<UTerritoryCollectibleTileObject>> CollectibleTileEntries;
 
 	/**
+	 * Entries handed to CollectiblesPreviewGrid. Separate from the page's array on purpose:
+	 * both grids show tiles built from the same authority, and clearing one must not strand
+	 * the objects the other grid is still holding.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerritoryCollectibleTileObject>> CollectiblePreviewTileEntries;
+
+	/**
 	 * Entries handed to AchievementsGrid. Kept alive for the same reason as the two lists
 	 * above: a tile view only owns its items for as long as they sit in its item array.
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTerritoryAchievementTileObject>> AchievementTileEntries;
+
+	/**
+	 * Entries handed to AchievementsPreviewGrid, kept separate from the page's array for the
+	 * same reason as the collectible preview.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerritoryAchievementTileObject>> AchievementPreviewTileEntries;
 
 	void BuildNativeLayout();
 	void BindTabButton(UNarrativeCommonButtonBase* Button, ETerritoryDossierDrawer Drawer);
@@ -336,16 +440,47 @@ private:
 	void RefreshFilterChips();
 
 	/**
-	 * Fills HistoryList with one entry per record. A ListView rebuilds its rows on demand, so the
-	 * entries — not widgets — are the thing this class hands over.
+	 * Fills HistoryList with one entry per record, at most Limit rows (0 means every row).
+	 * A ListView rebuilds its rows on demand, so the entries — not widgets — are the thing this
+	 * class hands over.
 	 */
-	void FillHistoryList(const TArray<FTerritoryDossierRecordView>& Records);
+	void FillHistoryList(const TArray<FTerritoryDossierRecordView>& Records, int32 Limit);
+
+	/** Binds a dashboard affordance and writes its label, so the copy stays in one file. */
+	void BindActionButton(UNarrativeCommonButtonBase* Button, const FText& Label,
+		void (UTerritoryDossierWidget::*Handler)());
+
+	/** Reveals the load-more row only while the filtered ledger holds more rows than are shown. */
+	void RefreshHistoryPaging(int32 MatchCount);
+
+	/** Grows the History list by one page and refreshes. */
+	void HandleLoadMoreClicked();
+
+	/** Fills every authored dashboard preview from the same read models the pages use. */
+	void RefreshDashboardPreviews();
+
+	/**
+	 * Steps the dashboard's side previews aside while the widget is too narrow to seat them.
+	 * The reference seats three columns; at a small viewport those columns overlap and the
+	 * timeline runs underneath them, so below the threshold the timeline keeps the full width
+	 * and the previews collapse. Each preview's page is still one sidebar click away.
+	 */
+	void UpdateDashboardResponsiveness();
+
+	/** Last width the responsiveness pass acted on, so it only moves visibility on real changes. */
+	float LastDashboardWidth = -1.f;
+
+	/** Widget width below which the dashboard shows the timeline alone. */
+	static constexpr float DashboardPreviewMinimumWidth = 1180.f;
 
 	/**
 	 * Fills CollectiblesGrid from the collectible authority: the authored set joined with the
 	 * campaign's findings. Reports "unknown" instead of "0 of 0" when the set is not authored.
 	 */
 	void FillCollectiblesGrid();
+
+	/** Fills one collectible tile wall (page grid or dashboard preview) and its progress line. */
+	void FillCollectibleTiles(UTileView* Target, UTextBlock* ProgressTarget, int32 Limit);
 
 	/** "Found x of y" line, or the honest reason the total is unknown. */
 	static FText GetCollectibleProgressText(const FTerritoryCollectibleProgress& Progress);
@@ -363,6 +498,9 @@ private:
 	 */
 	void FillAchievementsGrid();
 
+	/** Fills one achievement tile wall (page grid or dashboard preview) and its progress line. */
+	void FillAchievementTiles(UTileView* Target, UTextBlock* ProgressTarget, int32 Limit);
+
 	/** "x of y earned" line above the grid, honest when the window is not loaded. */
 	static FText GetAchievementProgressText(const FTerritoryAchievementSummary& Summary);
 
@@ -375,6 +513,13 @@ private:
 	 * because those are the numbers some system actually owns.
 	 */
 	void FillRelationshipsList();
+
+	/**
+	 * Builds the relationship rows into one column, at most Limit rows (0 means every row).
+	 * The page fills its own column and the dashboard fills its preview from this same code, so
+	 * a preview can never disagree with the page it summarises.
+	 */
+	void FillRelationshipRows(UVerticalBox* Target, int32 Limit);
 
 	/** Header line for the page: honest counts, or why they are not known. */
 	static FText GetRelationshipSummaryText(const FTerritoryRelationshipSummary& Summary);
@@ -408,8 +553,15 @@ private:
 
 	/** Builds the session-log lines from the same ledger the History page reads. */
 	void RefreshLogs();
+
+	/** Builds log lines into one column; Limit rows (0 = all), newest first when asked. */
+	void RefreshLogRows(UVerticalBox* Target, int32 Limit, bool bNewestFirst);
+
 	/** Builds the aggregate rows from ledger counters; a missing number is explained, not faked. */
 	void RefreshStatistics();
+
+	/** Builds statistic rows into one column, optionally with the page's title row. */
+	void RefreshStatisticRows(UVerticalBox* Target, UTextBlock* EmptyText, bool bIncludeTitle, int32 Limit);
 
 	/** One labelled row in the Statistics page. */
 	UWidget* BuildStatisticRow(const FText& Label, const FText& Value);
