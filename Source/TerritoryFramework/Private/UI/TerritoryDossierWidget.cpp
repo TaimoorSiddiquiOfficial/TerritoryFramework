@@ -14,6 +14,7 @@
 #include "UI/TerritoryAchievementTileWidget.h"
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
+#include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryDossierEntryObject.h"
 #include "UI/TerritoryDossierRowWidget.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
@@ -549,6 +550,12 @@ void UTerritoryDossierWidget::SetDossierDrawer(ETerritoryDossierDrawer InDrawer)
 	case ETerritoryDossierDrawer::Achievements:
 		FillAchievementsGrid();
 		break;
+	case ETerritoryDossierDrawer::Relationships:
+		FillRelationshipsList();
+		break;
+	case ETerritoryDossierDrawer::Lore:
+		FillLoreList();
+		break;
 	case ETerritoryDossierDrawer::Logs:
 		RefreshLogs();
 		break;
@@ -736,6 +743,8 @@ void UTerritoryDossierWidget::RefreshDossier()
 	RefreshStatistics();
 	FillCollectiblesGrid();
 	FillAchievementsGrid();
+	FillRelationshipsList();
+	FillLoreList();
 }
 
 void UTerritoryDossierWidget::RefreshLogs()
@@ -870,6 +879,218 @@ void UTerritoryDossierWidget::RefreshStatistics()
 			StatisticsEntries->AddChildToVerticalBox(Row);
 		}
 	}
+}
+
+void UTerritoryDossierWidget::FillRelationshipsList()
+{
+	if (!RelationshipsEntries)
+	{
+		// The page has no authored list, so the designer's placeholder text stays.
+		return;
+	}
+
+	RelationshipsEntries->ClearChildren();
+
+	const TArray<FTerritoryRelationshipFactionView> Factions =
+		UTerritoryRelationshipLibrary::BuildFactionRows(this);
+	const TArray<FTerritoryRelationshipSubjectView> Subjects =
+		UTerritoryRelationshipLibrary::BuildSubjectRows(this);
+
+	int32 RowCount = 0;
+
+	for (const FTerritoryRelationshipFactionView& Faction : Factions)
+	{
+		// The detail line reports only what a system owns. A missing subject faction is
+		// not "Neutral": nothing has been chosen yet, and saying Neutral would be a claim.
+		TArray<FString> Parts;
+		if (Faction.bStateKnown)
+		{
+			Parts.Add(Faction.StateText.ToString());
+		}
+		else
+		{
+			Parts.Add(LOCTEXT("RelationshipNoSubjectFaction",
+				"No campaign faction chosen yet, so no treaty state is reported.").ToString());
+		}
+
+		if (Faction.bReputationKnown)
+		{
+			Parts.Add(FText::Format(LOCTEXT("RelationshipReputation", "reputation {0}"),
+				FText::AsNumber(Faction.Reputation)).ToString());
+		}
+
+		Parts.Add(FText::Format(LOCTEXT("RelationshipFactCount", "{0} recorded fact(s)"),
+			FText::AsNumber(Faction.FactCount)).ToString());
+
+		if (UWidget* Row = BuildTwoLineRow(Faction.FactionName,
+			FText::FromString(FString::Join(Parts, TEXT("  |  "))),
+			FLinearColor(0.902f, 0.824f, 0.478f, 1.f)))
+		{
+			RelationshipsEntries->AddChildToVerticalBox(Row);
+			++RowCount;
+		}
+	}
+
+	for (const FTerritoryRelationshipSubjectView& Subject : Subjects)
+	{
+		const FText Detail = FText::Format(
+			LOCTEXT("RelationshipSubjectDetail", "{0}  |  T+{1} s  |  {2} recorded fact(s)"),
+			Subject.LastFactText,
+			FText::AsNumber(FMath::RoundToInt(Subject.LastFactGameTimeSeconds)),
+			FText::AsNumber(Subject.FactCount));
+
+		if (UWidget* Row = BuildTwoLineRow(Subject.SubjectName, Detail,
+			FLinearColor(0.729f, 0.792f, 0.757f, 1.f)))
+		{
+			RelationshipsEntries->AddChildToVerticalBox(Row);
+			++RowCount;
+		}
+	}
+
+	if (RelationshipsProgressText)
+	{
+		RelationshipsProgressText->SetText(
+			GetRelationshipSummaryText(UTerritoryRelationshipLibrary::GetSummary(this)));
+	}
+
+	// A page with rows must not also print "nothing is tracked yet".
+	if (RelationshipsPlaceholderText)
+	{
+		RelationshipsPlaceholderText->SetVisibility(RowCount > 0
+			? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+}
+
+FText UTerritoryDossierWidget::GetRelationshipSummaryText(const FTerritoryRelationshipSummary& Summary)
+{
+	if (!Summary.bFactsKnown)
+	{
+		return LOCTEXT("RelationshipFactsUnknown",
+			"This client has not received the campaign's recorded facts yet.");
+	}
+
+	if (!Summary.bTreatyStateKnown)
+	{
+		return FText::Format(LOCTEXT("RelationshipSummaryNoSubject",
+			"{0} faction(s) and {1} known person(s) recorded  |  no campaign faction is chosen, so no treaty state is reported."),
+			FText::AsNumber(Summary.FactionCount),
+			FText::AsNumber(Summary.SubjectCount));
+	}
+
+	return FText::Format(LOCTEXT("RelationshipSummary",
+		"{0} faction(s) and {1} known person(s) recorded"),
+		FText::AsNumber(Summary.FactionCount),
+		FText::AsNumber(Summary.SubjectCount));
+}
+
+void UTerritoryDossierWidget::FillLoreList()
+{
+	if (!LoreEntries && !LoreProgressText)
+	{
+		return;
+	}
+
+	UTerritoryCollectibleSubsystem* Collectibles = GetCollectibleSubsystem(this);
+	const FTerritoryCollectibleProgress Progress = GetCollectibleProgressSnapshot(this);
+	const TArray<FTerritoryCollectibleView> Views = Collectibles ? Collectibles->BuildCollectibleViews() : TArray<FTerritoryCollectibleView>();
+
+	int32 ReadingCount = 0;
+	if (LoreEntries)
+	{
+		LoreEntries->ClearChildren();
+		for (const FTerritoryCollectibleView& View : Views)
+		{
+			// A reading is something the campaign has actually found and that has text on it.
+			// An unfound item, or one with no authored description, is not a note yet.
+			if (!View.bFound || View.Description.IsEmpty())
+			{
+				continue;
+			}
+
+			const FText Detail = FText::FromString(FString::Printf(TEXT("%s  |  %s"),
+				*View.Description.ToString(),
+				*UTerritoryCollectibleTileWidget::GetCollectibleStatusText(View).ToString()));
+
+			if (UWidget* Row = BuildTwoLineRow(UTerritoryCollectibleTileWidget::GetCollectibleNameText(View), Detail,
+				FLinearColor(0.729f, 0.792f, 0.757f, 1.f)))
+			{
+				LoreEntries->AddChildToVerticalBox(Row);
+				++ReadingCount;
+			}
+		}
+	}
+	else
+	{
+		for (const FTerritoryCollectibleView& View : Views)
+		{
+			if (View.bFound && !View.Description.IsEmpty())
+			{
+				++ReadingCount;
+			}
+		}
+	}
+
+	if (LoreProgressText)
+	{
+		LoreProgressText->SetText(GetLoreSummaryText(Progress, ReadingCount));
+	}
+
+	if (LorePlaceholderText)
+	{
+		LorePlaceholderText->SetVisibility(ReadingCount > 0
+			? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+}
+
+FText UTerritoryDossierWidget::GetLoreSummaryText(const FTerritoryCollectibleProgress& Progress, int32 ReadingCount)
+{
+	if (!Progress.bProgressKnown)
+	{
+		return LOCTEXT("LoreProgressUnknown",
+			"This client has not received the campaign's collectible record yet, so the notes cannot be listed.");
+	}
+
+	if (ReadingCount <= 0)
+	{
+		return LOCTEXT("LoreNoReadings",
+			"No reading has been found yet. Items whose collectible carries a description become notes here.");
+	}
+
+	return FText::Format(LOCTEXT("LoreSummary", "{0} reading(s) found in this campaign"), FText::AsNumber(ReadingCount));
+}
+
+UWidget* UTerritoryDossierWidget::BuildTwoLineRow(const FText& Label, const FText& Detail, const FLinearColor& Accent)
+{
+	if (!WidgetTree)
+	{
+		return nullptr;
+	}
+
+	UVerticalBox* Row = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	UTextBlock* LabelText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	UTextBlock* DetailText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	if (!Row || !LabelText || !DetailText)
+	{
+		return nullptr;
+	}
+
+	LabelText->SetText(Label);
+	LabelText->SetColorAndOpacity(FSlateColor(Accent));
+	DetailText->SetText(Detail);
+	DetailText->SetAutoWrapText(true);
+	DetailText->SetColorAndOpacity(FSlateColor(FLinearColor(0.784f, 0.835f, 0.800f, 1.f)));
+
+	// The longest detail line is a sentence, so the row has to wrap inside whatever width
+	// the authored page gives it rather than pushing the layout wider.
+	if (RelationshipsProgressText)
+	{
+		LabelText->SetFont(RelationshipsProgressText->GetFont());
+		DetailText->SetFont(RelationshipsProgressText->GetFont());
+	}
+
+	Row->AddChildToVerticalBox(LabelText);
+	Row->AddChildToVerticalBox(DetailText);
+	return Row;
 }
 
 UWidget* UTerritoryDossierWidget::BuildStatisticRow(const FText& Label, const FText& Value)

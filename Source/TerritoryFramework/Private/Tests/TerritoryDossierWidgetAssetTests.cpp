@@ -211,6 +211,14 @@ bool FTFDossierShellWidgetContract::RunTest(const FString& Parameters)
 	ExpectBoundWidget<UTileView>(*this, ShellTree, TEXT("AchievementsGrid"));
 	ExpectBoundWidget<UTextBlock>(*this, ShellTree, TEXT("AchievementsProgressText"));
 
+	// The two read-model pages build their rows at runtime, so they need a box to add them to
+	// and a line that says what the campaign knows. Both are optional in C++, but the shipped
+	// shell is expected to provide them.
+	ExpectBoundWidget<UVerticalBox>(*this, ShellTree, TEXT("RelationshipsEntries"));
+	ExpectBoundWidget<UTextBlock>(*this, ShellTree, TEXT("RelationshipsProgressText"));
+	ExpectBoundWidget<UVerticalBox>(*this, ShellTree, TEXT("LoreEntries"));
+	ExpectBoundWidget<UTextBlock>(*this, ShellTree, TEXT("LoreProgressText"));
+
 	UWidgetBlueprintGeneratedClass* TileClass = LoadWidgetClass(*this, TileClassPath);
 
 	if (UTileView* CollectiblesGrid = ShellTree

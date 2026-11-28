@@ -1,9 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/TerritoryCollectibleTypes.h"
 #include "GameplayTagContainer.h"
 #include "UI/TerritoryActivatableWidget.h"
 #include "UI/TerritoryDossierTypes.h"
+#include "UI/TerritoryRelationshipTypes.h"
 #include "TerritoryDossierWidget.generated.h"
 
 class UTextBlock;
@@ -263,6 +265,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Territory|Dossier")
 	TSubclassOf<UTerritoryAchievementTileWidget> AchievementTileWidgetClass;
 
+	/**
+	 * Optional Relationships page. Rows are built at runtime from the diplomacy authority
+	 * and the evidence ledger, so the page needs no authored row asset; a designer who
+	 * authors neither of these two widgets keeps the page's honest placeholder text.
+	 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UVerticalBox> RelationshipsEntries;
+
+	/** Optional summary line above the relationship rows. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelationshipsProgressText;
+
+	/** Optional "nothing recorded yet" copy, hidden as soon as the page has rows. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelationshipsPlaceholderText;
+
 	/** Optional reveal animation, same authoring contract as the Territory journal. */
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> DossierReveal;
@@ -349,6 +367,42 @@ private:
 	static FText GetAchievementProgressText(const FTerritoryAchievementSummary& Summary);
 
 	static FTerritoryAchievementSummary GetAchievementProgressSnapshot(const UObject* WorldContextObject);
+
+	/**
+	 * Fills RelationshipsEntries from the read model: one row per faction the campaign
+	 * scored or recorded facts about, then one row per subject identity it holds facts
+	 * about. The page reports treaty state, campaign reputation and fact counts only,
+	 * because those are the numbers some system actually owns.
+	 */
+	void FillRelationshipsList();
+
+	/** Header line for the page: honest counts, or why they are not known. */
+	static FText GetRelationshipSummaryText(const FTerritoryRelationshipSummary& Summary);
+
+	/** One row: a bold label plus a wrapped detail line, the shape both read-model pages use. */
+	UWidget* BuildTwoLineRow(const FText& Label, const FText& Detail, const FLinearColor& Accent);
+
+	/**
+	 * Optional Lore & Notes page. A note is a collectible the campaign has found that has
+	 * something written on it, so the page has real content the moment a designer authors a
+	 * description, and it reports no separate lore authority of its own.
+	 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UVerticalBox> LoreEntries;
+
+	/** Optional summary line above the notes. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> LoreProgressText;
+
+	/** Optional "nothing found yet" copy, hidden as soon as the page has rows. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> LorePlaceholderText;
+
+	/** Fills LoreEntries with the readings the campaign has found. */
+	void FillLoreList();
+
+	/** Header line for the notes: how many readings the campaign holds, or why nothing is known. */
+	static FText GetLoreSummaryText(const FTerritoryCollectibleProgress& Progress, int32 ReadingCount);
 
 	static UTerritoryAchievementSubsystem* GetAchievementSubsystem(const UObject* WorldContextObject);
 

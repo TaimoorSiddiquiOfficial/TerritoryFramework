@@ -1,0 +1,241 @@
+// Copyright HOP TRENDY. All rights reserved.
+
+#include "UI/TerritoryRelationshipLibrary.h"
+
+#include "Core/TerritoryEvidenceTypes.h"
+#include "Engine/World.h"
+#include "Subsystems/TerritoryDiplomacySubsystem.h"
+#include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "UI/TerritoryUIBlueprintLibrary.h"
+
+namespace TerritoryRelationshipPrivate
+{
+	/** Both authorities live on the same world as the asking widget. */
+	UWorld* ResolveWorld(const UObject* WorldContextObject)
+	{
+		return WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	}
+
+	UTerritoryEvidenceLedgerSubsystem* GetLedger(const UObject* WorldContextObject)
+	{
+		UWorld* World = ResolveWorld(WorldContextObject);
+		return World ? World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>() : nullptr;
+	}
+
+	UTerritoryDiplomacySubsystem* GetDiplomacy(const UObject* WorldContextObject)
+	{
+		UWorld* World = ResolveWorld(WorldContextObject);
+		return World ? World->GetSubsystem<UTerritoryDiplomacySubsystem>() : nullptr;
+	}
+
+	/** The territory a fact happened in, as a readable leaf, for the row's second line. */
+	FText DescribeFact(const FTerritoryEvidenceRecord& Record)
+	{
+		const FString FactName = Record.EvidenceTag.IsValid()
+			? Record.EvidenceTag.ToString().Replace(TEXT("Territory.Evidence."), TEXT(""))
+			: FString(TEXT("Fact"));
+
+		if (Record.SourceTerritory.IsValid())
+		{
+			return FText::Format(
+				NSLOCTEXT("TerritoryRelationships", "FactInTerritory", "{0} in {1}"),
+				FText::FromString(FactName),
+				UTerritoryRelationshipLibrary::GetTagDisplayText(Record.SourceTerritory));
+		}
+
+		return FText::FromString(FactName);
+	}
+}
+
+TArray<FTerritoryRelationshipFactionView> UTerritoryRelationshipLibrary::BuildFactionRows(const UObject* WorldContextObject)
+{
+	TArray<FTerritoryRelationshipFactionView> Rows;
+
+	UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
+	UTerritoryDiplomacySubsystem* Diplomacy = TerritoryRelationshipPrivate::GetDiplomacy(WorldContextObject);
+
+	const bool bFactsKnown = Ledger && Ledger->IsEvidenceLedgerReady();
+	if (!bFactsKnown && !Diplomacy)
+	{
+		return Rows;
+	}
+
+	const FGameplayTag SubjectFaction = Diplomacy ? Diplomacy->GetReputationSubjectFaction() : FGameplayTag();
+
+	// The faction set is the union of what the campaign recorded and what it has scored:
+	// a faction with reputation but no facts still belongs on this page, and so does the
+	// campaign's own subject faction even before either exists.
+	TArray<FGameplayTag> Factions;
+	TMap<FGameplayTag, int32> FactCounts;
+	if (bFactsKnown)
+	{
+		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+		{
+			if (!Record.InstigatorFaction.IsValid())
+			{
+				continue;
+			}
+
+			int32& Count = FactCounts.FindOrAdd(Record.InstigatorFaction);
+			++Count;
+			Factions.AddUnique(Record.InstigatorFaction);
+		}
+	}
+
+	if (Diplomacy)
+	{
+		for (const TPair<FGameplayTag, int32>& Entry : Diplomacy->GetAllReputation())
+		{
+			if (Entry.Key.IsValid())
+			{
+				Factions.AddUnique(Entry.Key);
+			}
+		}
+	}
+
+	if (SubjectFaction.IsValid())
+	{
+		Factions.AddUnique(SubjectFaction);
+	}
+
+	Factions.Sort([](const FGameplayTag& A, const FGameplayTag& B)
+	{
+		return A.ToString() < B.ToString();
+	});
+
+	Rows.Reserve(Factions.Num());
+	for (const FGameplayTag& Faction : Factions)
+	{
+		FTerritoryRelationshipFactionView Row;
+		Row.FactionTag = Faction;
+		Row.FactionName = GetTagDisplayText(Faction);
+		Row.FactCount = FactCounts.FindRef(Faction);
+
+		if (Diplomacy)
+		{
+			Row.bReputationKnown = true;
+			Row.Reputation = Diplomacy->GetReputation(Faction);
+		}
+
+		// A treaty state needs two factions, so it is only reported when the campaign has
+		// chosen the faction its reputation represents and the row is about somebody else.
+		if (Diplomacy && SubjectFaction.IsValid() && SubjectFaction != Faction)
+		{
+			Row.bStateKnown = true;
+			Row.StateText = UTerritoryUIBlueprintLibrary::GetDiplomacyStateText(
+				Diplomacy->GetDiplomacyState(SubjectFaction, Faction));
+		}
+
+		Rows.Add(Row);
+	}
+
+	return Rows;
+}
+
+TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSubjectRows(const UObject* WorldContextObject)
+{
+	TArray<FTerritoryRelationshipSubjectView> Rows;
+
+	UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
+	if (!Ledger || !Ledger->IsEvidenceLedgerReady())
+	{
+		return Rows;
+	}
+
+	// Subjects keep the ledger's own identity: one row per stable GUID, counted from the
+	// facts themselves. A fact with no subject is not attached to a person, so it is
+	// counted by the summary instead of being blamed on somebody.
+	TMap<FGuid, int32> RowIndices;
+	for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+	{
+		if (!Record.SubjectId.IsValid())
+		{
+			continue;
+		}
+
+		int32* Existing = RowIndices.Find(Record.SubjectId);
+		if (!Existing)
+		{
+			FTerritoryRelationshipSubjectView Row;
+			Row.SubjectId = Record.SubjectId;
+			Row.SubjectName = FText::FromString(
+				Record.SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+			Row.LastFactTag = Record.EvidenceTag;
+			Row.LastFactText = TerritoryRelationshipPrivate::DescribeFact(Record);
+			Row.LastFactGameTimeSeconds = Record.GameTimeSeconds;
+			Row.FactCount = 1;
+
+			RowIndices.Add(Record.SubjectId, Rows.Add(Row));
+			continue;
+		}
+
+		FTerritoryRelationshipSubjectView& Row = Rows[*Existing];
+		++Row.FactCount;
+
+		// The ledger is append order, but a restored save must not depend on that: the
+		// newest fact is the one with the largest campaign time.
+		if (Record.GameTimeSeconds >= Row.LastFactGameTimeSeconds)
+		{
+			Row.LastFactTag = Record.EvidenceTag;
+			Row.LastFactText = TerritoryRelationshipPrivate::DescribeFact(Record);
+			Row.LastFactGameTimeSeconds = Record.GameTimeSeconds;
+		}
+	}
+
+	Rows.Sort([](const FTerritoryRelationshipSubjectView& A, const FTerritoryRelationshipSubjectView& B)
+	{
+		return A.LastFactGameTimeSeconds > B.LastFactGameTimeSeconds;
+	});
+
+	return Rows;
+}
+
+FTerritoryRelationshipSummary UTerritoryRelationshipLibrary::GetSummary(const UObject* WorldContextObject)
+{
+	FTerritoryRelationshipSummary Summary;
+
+	UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
+	UTerritoryDiplomacySubsystem* Diplomacy = TerritoryRelationshipPrivate::GetDiplomacy(WorldContextObject);
+
+	Summary.bFactsKnown = Ledger && Ledger->IsEvidenceLedgerReady();
+	Summary.bTreatyStateKnown = Diplomacy && Diplomacy->GetReputationSubjectFaction().IsValid();
+
+	if (Summary.bFactsKnown)
+	{
+		Summary.FactionCount = BuildFactionRows(WorldContextObject).Num();
+		Summary.SubjectCount = BuildSubjectRows(WorldContextObject).Num();
+
+		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+		{
+			if (!Record.SubjectId.IsValid())
+			{
+				++Summary.UnknownSubjectFactCount;
+			}
+		}
+	}
+
+	return Summary;
+}
+
+FGameplayTag UTerritoryRelationshipLibrary::GetSubjectFaction(const UObject* WorldContextObject)
+{
+	UTerritoryDiplomacySubsystem* Diplomacy = TerritoryRelationshipPrivate::GetDiplomacy(WorldContextObject);
+	return Diplomacy ? Diplomacy->GetReputationSubjectFaction() : FGameplayTag();
+}
+
+FText UTerritoryRelationshipLibrary::GetTagDisplayText(FGameplayTag Tag)
+{
+	if (!Tag.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	const FString TagName = Tag.ToString();
+	int32 SeparatorIndex = INDEX_NONE;
+	if (TagName.FindLastChar(TEXT('.'), SeparatorIndex))
+	{
+		return FText::FromString(TagName.RightChop(SeparatorIndex + 1));
+	}
+
+	return FText::FromString(TagName);
+}

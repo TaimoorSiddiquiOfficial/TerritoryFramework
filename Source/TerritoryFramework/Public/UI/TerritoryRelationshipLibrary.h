@@ -1,0 +1,53 @@
+// Copyright HOP TRENDY. All rights reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "UI/TerritoryRelationshipTypes.h"
+
+#include "TerritoryRelationshipLibrary.generated.h"
+
+/**
+ * Read model for the Dossier's NPC Relationships page.
+ *
+ * The page has no authority of its own, and it must not invent one: Narrative owns
+ * faction attitudes, the diplomacy subsystem owns treaty state and reputation, and the
+ * evidence ledger owns what the campaign actually recorded. This library reads those
+ * three and hands the page rows it can present without a single made-up number.
+ *
+ * What is deliberately absent: per-character trust, respect, fear, loyalty, hostility or
+ * affinity scores. No system in this project records them, so a page that drew them
+ * would be drawing fiction. When a real per-character relationship authority exists,
+ * this is the type to extend.
+ */
+UCLASS()
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/** Faction rows: treaty state, campaign reputation and how many facts each faction instigated. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Faction Rows"))
+	static TArray<FTerritoryRelationshipFactionView> BuildFactionRows(const UObject* WorldContextObject);
+
+	/** Subject rows: what the campaign recorded about each stable subject identity. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Subject Rows"))
+	static TArray<FTerritoryRelationshipSubjectView> BuildSubjectRows(const UObject* WorldContextObject);
+
+	/** Honest counts plus the two readiness flags the page needs. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Summary"))
+	static FTerritoryRelationshipSummary GetSummary(const UObject* WorldContextObject);
+
+	/** The campaign faction whose reputation this world tracks, empty when none was chosen. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Subject Faction"))
+	static FGameplayTag GetSubjectFaction(const UObject* WorldContextObject);
+
+	/** Last segment of a gameplay tag, the project's only faction and territory naming. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	static FText GetTagDisplayText(FGameplayTag Tag);
+};
