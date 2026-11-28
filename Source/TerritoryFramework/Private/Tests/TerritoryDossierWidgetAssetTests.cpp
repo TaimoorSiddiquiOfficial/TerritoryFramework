@@ -14,6 +14,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Misc/AutomationTest.h"
+#include "UI/TerritoryAchievementTileWidget.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryDossierRowWidget.h"
 #include "UI/TerritoryDossierWidget.h"
@@ -207,6 +208,8 @@ bool FTFDossierShellWidgetContract::RunTest(const FString& Parameters)
 	// that never instantiates a tile.
 	ExpectBoundWidget<UTileView>(*this, ShellTree, TEXT("CollectiblesGrid"));
 	ExpectBoundWidget<UTextBlock>(*this, ShellTree, TEXT("CollectiblesProgressText"));
+	ExpectBoundWidget<UTileView>(*this, ShellTree, TEXT("AchievementsGrid"));
+	ExpectBoundWidget<UTextBlock>(*this, ShellTree, TEXT("AchievementsProgressText"));
 
 	UWidgetBlueprintGeneratedClass* TileClass = LoadWidgetClass(*this, TileClassPath);
 
@@ -224,6 +227,32 @@ bool FTFDossierShellWidgetContract::RunTest(const FString& Parameters)
 				TEXT("The authored collectibles grid instantiates the authored collectible tile"),
 				EntryClass ? EntryClass->GetName() : FString(),
 				TileClass ? TileClass->GetName() : FString());
+		}
+		else
+		{
+			AddError(TEXT("UListViewBase no longer exposes EntryWidgetClass."));
+		}
+	}
+
+	// A grid renders nothing without an entry widget class, and C++ cannot repair it at
+	// runtime: the shell has to name the authored tile.
+	const TCHAR* AchievementTileClassPath = TEXT("/Game/TerritoryFramework/UI/WBP_AchievementTile.WBP_AchievementTile_C");
+	UWidgetBlueprintGeneratedClass* AchievementTileClass = LoadWidgetClass(*this, AchievementTileClassPath);
+
+	if (UTileView* AchievementsGrid = ShellTree
+		? Cast<UTileView>(ShellTree->FindWidget(TEXT("AchievementsGrid")))
+		: nullptr)
+	{
+		if (const FObjectPropertyBase* EntryClassProperty =
+			FindFProperty<FObjectPropertyBase>(UTileView::StaticClass(), TEXT("EntryWidgetClass")))
+		{
+			const UClass* EntryClass =
+				Cast<UClass>(EntryClassProperty->GetObjectPropertyValue_InContainer(AchievementsGrid));
+			TestNotNull(TEXT("The authored achievements grid names an entry widget class"), EntryClass);
+			TestEqual(
+				TEXT("The authored achievements grid instantiates the authored achievement tile"),
+				EntryClass ? EntryClass->GetName() : FString(),
+				AchievementTileClass ? AchievementTileClass->GetName() : FString());
 		}
 		else
 		{
@@ -323,6 +352,40 @@ bool FTFDossierCollectibleTileContract::RunTest(const FString& Parameters)
 			TEXT("The authored collectible tile derives from the Territory collectible tile widget"),
 			ParentClass ? ParentClass->GetName() : FString(),
 			FString(UTerritoryCollectibleTileWidget::StaticClass()->GetName()));
+	}
+
+	return true;
+}
+
+// The achievement tile is the only surface that says what the campaign earned, so its
+// bindings are part of the shipped contract rather than a styling detail.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTFDossierAchievementTileContract,
+	"TerritoryFramework.Dossier.Contract.AuthoredAchievementTileBindsItsIconAndTexts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTFDossierAchievementTileContract::RunTest(const FString& Parameters)
+{
+	using namespace TerritoryDossierWidgetAssetTests;
+
+	UWidgetBlueprintGeneratedClass* TileClass = LoadWidgetClass(*this,
+		TEXT("/Game/TerritoryFramework/UI/WBP_AchievementTile.WBP_AchievementTile_C"));
+	UWidgetTree* TileTree = LoadAuthoredTree(*this, TileClass);
+
+	ExpectBoundWidget<UTextBlock>(*this, TileTree, TEXT("NameText"));
+	ExpectBoundWidget<UTextBlock>(*this, TileTree, TEXT("StatusText"));
+	ExpectBoundWidget<UTextBlock>(*this, TileTree, TEXT("DescriptionText"));
+	ExpectBoundWidget<UImage>(*this, TileTree, TEXT("IconImage"));
+	ExpectBoundWidget<UBorder>(*this, TileTree, TEXT("TileSurface"));
+	ExpectBoundWidget<UBorder>(*this, TileTree, TEXT("LockedOverlay"));
+
+	if (TileClass)
+	{
+		const UClass* ParentClass = TileClass->GetSuperClass();
+		TestEqual(
+			TEXT("The authored achievement tile derives from the Territory achievement tile widget"),
+			ParentClass ? ParentClass->GetName() : FString(),
+			FString(UTerritoryAchievementTileWidget::StaticClass()->GetName()));
 	}
 
 	return true;

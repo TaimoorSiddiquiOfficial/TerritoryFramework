@@ -18,6 +18,9 @@ class UTerritoryDossierEntryObject;
 class UTerritoryCollectibleTileWidget;
 class UTerritoryCollectibleTileObject;
 class UTerritoryCollectibleSubsystem;
+class UTerritoryAchievementTileWidget;
+class UTerritoryAchievementTileObject;
+class UTerritoryAchievementSubsystem;
 
 /** Asks the hosting screen to focus one Territory (the Dossier itself owns no map state). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTerritoryDossierFocusRequested, FGameplayTag, TerritoryTag);
@@ -245,6 +248,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Territory|Dossier")
 	TSubclassOf<UTerritoryCollectibleTileWidget> CollectibleTileWidgetClass;
 
+	/**
+	 * Optional achievement grid. Milestones come from the achievement authority, so this is a
+	 * tile wall like the collectibles one; a page with no grid keeps its placeholder text.
+	 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTileView> AchievementsGrid;
+
+	/** Optional "x of y earned" line above the grid. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> AchievementsProgressText;
+
+	/** Tile widget class for the achievements grid, configured by the designer. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Territory|Dossier")
+	TSubclassOf<UTerritoryAchievementTileWidget> AchievementTileWidgetClass;
+
 	/** Optional reveal animation, same authoring contract as the Territory journal. */
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> DossierReveal;
@@ -281,6 +299,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTerritoryCollectibleTileObject>> CollectibleTileEntries;
 
+	/**
+	 * Entries handed to AchievementsGrid. Kept alive for the same reason as the two lists
+	 * above: a tile view only owns its items for as long as they sit in its item array.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerritoryAchievementTileObject>> AchievementTileEntries;
+
 	void BuildNativeLayout();
 	void BindTabButton(UNarrativeCommonButtonBase* Button, ETerritoryDossierDrawer Drawer);
 	void BindFilterChip(UNarrativeCommonButtonBase* Button, ETerritoryDossierCategory Category);
@@ -312,6 +337,20 @@ private:
 
 	/** The collectible authority for this screen's world, if that world has one. */
 	static UTerritoryCollectibleSubsystem* GetCollectibleSubsystem(const UObject* WorldContextObject);
+
+	/**
+	 * Fills AchievementsGrid from the achievement authority: authored milestones joined with
+	 * the unlocks the campaign holds. A grid with no definitions still shows its rows, so an
+	 * unconfigured project sees the milestones it earned rather than an empty page.
+	 */
+	void FillAchievementsGrid();
+
+	/** "x of y earned" line above the grid, honest when the window is not loaded. */
+	static FText GetAchievementProgressText(const FTerritoryAchievementSummary& Summary);
+
+	static FTerritoryAchievementSummary GetAchievementProgressSnapshot(const UObject* WorldContextObject);
+
+	static UTerritoryAchievementSubsystem* GetAchievementSubsystem(const UObject* WorldContextObject);
 
 	/** Builds the session-log lines from the same ledger the History page reads. */
 	void RefreshLogs();

@@ -7,6 +7,7 @@
 #include "Core/TerritoryDiplomacyTypes.h"
 #include "Core/TerritoryEvidenceTypes.h"
 #include "Core/TerritoryCollectibleTypes.h"
+#include "Core/TerritoryAchievementTypes.h"
 #include "Combat/TerritoryCounterAttackTypes.h"
 #include "Subsystems/TerritoryEconomySubsystem.h"
 #include "Core/TerritoryTransactionSnapshot.h"
@@ -394,6 +395,27 @@ public:
 		meta=(DisplayName="Is Collectible Read Model Ready"))
 	bool IsCollectibleReadModelReady() const;
 
+	// ─── Achievement Unlock API (server-authoritative) ───
+
+	/**
+	 * Projection writer used by the achievement authority. Blueprint must unlock
+	 * through UTerritoryAchievementSubsystem; this only publishes the read model.
+	 */
+	void PublishAchievementUnlocks();
+
+	/** Return the unlock window this world has published or received. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Achievements")
+	TArray<FTerritoryAchievementUnlock> GetAchievementUnlocks() const;
+
+	/**
+	 * False on a client until the unlocks have actually been received. An empty
+	 * array means "nothing unlocked yet" and "not replicated yet" at the same time,
+	 * so consumers must treat a false result as unknown rather than as "none".
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Achievements",
+		meta=(DisplayName="Is Achievement Read Model Ready"))
+	bool IsAchievementReadModelReady() const;
+
 	// ─── Capture Summary API (server-authoritative) ───
 
 	/**
@@ -691,6 +713,18 @@ protected:
 	UPROPERTY(Replicated)
 	bool bCollectibleFindingsPublished = false;
 
+	/** Recorded achievement unlocks; the server publishes them, clients read them. */
+	UPROPERTY(ReplicatedUsing=OnRep_AchievementUnlockState)
+	TArray<FTerritoryAchievementUnlock> ReplicatedAchievementUnlocks;
+
+	/**
+	 * Server signal that the unlocks have been published. Declared after the rows on
+	 * purpose, for the same RepIndex reason documented above: a readiness flag that
+	 * arrives before its array would report readiness for data still in flight.
+	 */
+	UPROPERTY(Replicated)
+	bool bAchievementUnlocksPublished = false;
+
 	// ─── Save Data (mirrors replicated state) ───
 
 	UPROPERTY(SaveGame)
@@ -760,6 +794,13 @@ protected:
 	UPROPERTY(SaveGame)
 	TArray<FTerritoryCollectibleFinding> SavedCollectibleFindings;
 
+	/**
+	 * Recorded achievement unlocks, mirrored from the achievement authority so the
+	 * campaign keeps its milestones across a restart.
+	 */
+	UPROPERTY(SaveGame)
+	TArray<FTerritoryAchievementUnlock> SavedAchievementUnlocks;
+
 	/** Stable editor-authored identity for the world's Narrative persistence and replicated Territory snapshot actor. */
 	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadOnly, Category = "Territory|Identity",
 		meta = (DisplayName = "World State GUID (auto-generated)"))
@@ -787,6 +828,8 @@ private:
 	friend class FTFEvidenceLedgerPersistence;
 	friend class FTFCollectibleProjection;
 	friend class FTFCollectiblePersistence;
+	friend class FTFAchievementProjection;
+	friend class FTFAchievementPersistence;
 #endif
 	/** Authored topology only; political state remains in Volumes and derived snapshots. */
 	UPROPERTY(Transient)
@@ -857,6 +900,16 @@ private:
 
 	UFUNCTION()
 	void OnCollectibleFoundLive(const FTerritoryCollectibleFinding& Finding);
+
+	/** Push the replicated unlock window into the local achievement authority. */
+	void SyncAchievementUnlocksFromReplicatedState();
+
+	/** Hydrate the client-side achievement read model after the snapshot replicates. */
+	UFUNCTION()
+	void OnRep_AchievementUnlockState();
+
+	UFUNCTION()
+	void OnAchievementUnlockedLive(const FTerritoryAchievementUnlock& Unlock);
 
 	/** Hydrate the client-side economy query model after authoritative snapshots replicate. */
 	UFUNCTION()

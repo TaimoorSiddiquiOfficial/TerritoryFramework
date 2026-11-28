@@ -107,6 +107,10 @@ $arguments = @(
     "-ExecCmds=`"Automation RunTests $Filter; Quit`"",
     '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoSound',
     '-log', '-stdout', '-FullStdOutLogOutput',
+    # The suite asserts player-facing copy, and the project now ships a Portuguese
+    # translation, so the run has to start on the native culture. Without this pin a
+    # developer who left the editor in pt-PT fails copy assertions that are not broken.
+    '-culture=en',
     '-TestExit="Automation Test Queue Empty"'
 )
 if ($Stomp) { $arguments += '-stompmalloc' }

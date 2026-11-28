@@ -257,9 +257,13 @@ bool FTFDossierCategoryContractTest::RunTest(const FString& Parameters)
 	const FTerritoryDossierRecordView WithoutSubject = MakeDossierView(
 		TreatyTag, FGuid(), FGameplayTag(), FGameplayTag(), 20, 12.0);
 
-	TestEqual(TEXT("The entity column prints the subject"),
-		UTerritoryDossierWidget::GetEvidenceEntityText(WithSubject).ToString(),
-		Subject.ToString(EGuidFormats::Short));
+	// The entity column names the place and the subject: a raw short GUID told a player
+	// nothing, and the leaf of the subject's own territory tag is already meaningful.
+	const FString EntityText = UTerritoryDossierWidget::GetEvidenceEntityText(WithSubject).ToString();
+	TestTrue(TEXT("The entity column names the territory"),
+		EntityText.Contains(TEXT("Blacksmith")));
+	TestTrue(TEXT("The entity column prints the subject id"),
+		EntityText.Contains(Subject.ToString(EGuidFormats::Digits).Left(8).ToUpper()));
 	TestFalse(TEXT("A fact about no subject says so instead of printing an empty id"),
 		UTerritoryDossierWidget::GetEvidenceEntityText(WithoutSubject).ToString().IsEmpty());
 	TestNotEqual(TEXT("An empty subject is not printed as a blank id"),

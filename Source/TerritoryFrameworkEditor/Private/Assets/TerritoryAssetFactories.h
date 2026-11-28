@@ -162,6 +162,22 @@ public:
 };
 
 UCLASS(hidecategories=Object)
+class UTerritoryAchievementDefinitionFactory : public UTerritoryAssetFactoryBase
+{
+	GENERATED_BODY()
+public:
+	UTerritoryAchievementDefinitionFactory();
+};
+
+UCLASS(hidecategories=Object)
+class UTerritoryAchievementSetFactory : public UTerritoryAssetFactoryBase
+{
+	GENERATED_BODY()
+public:
+	UTerritoryAchievementSetFactory();
+};
+
+UCLASS(hidecategories=Object)
 class UTerritoryUpgradeBalanceProfileFactory : public UTerritoryAssetFactoryBase
 {
 	GENERATED_BODY()

@@ -15,6 +15,7 @@ class ATerritoryRoadTrafficControls;
 class AMassVehicleSpawner;
 class UMassEntityConfigAsset;
 class UTerritoryCollectibleSet;
+class UTerritoryAchievementSet;
 
 /**
  * Player-facing Territory notification policy.
@@ -376,6 +377,17 @@ public:
 	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category="Territory|UI|Collectibles",
 		meta=(DisplayName="Collectible Set"))
 	TSoftObjectPtr<UTerritoryCollectibleSet> CollectibleSet;
+
+	/**
+	 * The authored achievement list the Dossier reports progress against.
+	 *
+	 * Easy example: point this at one set asset that holds every milestone, so the
+	 * page can honestly say "12 of 30" instead of counting whatever happens to be
+	 * unlocked. Leave it empty and the page says progress is unknown.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category="Territory|UI|Achievements",
+		meta=(DisplayName="Achievement Set"))
+	TSoftObjectPtr<UTerritoryAchievementSet> AchievementSet;
 
 	/**
 	 * Multiplies Territory text sizes after the Narrative CommonUI style is applied.

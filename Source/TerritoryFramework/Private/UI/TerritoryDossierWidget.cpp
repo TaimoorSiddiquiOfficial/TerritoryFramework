@@ -7,8 +7,11 @@
 #include "Components/TileView.h"
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
+#include "Subsystems/TerritoryAchievementSubsystem.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "UI/TerritoryAchievementTileObject.h"
+#include "UI/TerritoryAchievementTileWidget.h"
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryDossierEntryObject.h"
@@ -99,6 +102,7 @@ void UTerritoryDossierWidget::NativeDestruct()
 	BoundFilterChips.Reset();
 	HistoryListEntries.Reset();
 	CollectibleTileEntries.Reset();
+	AchievementTileEntries.Reset();
 	Super::NativeDestruct();
 }
 
@@ -337,6 +341,100 @@ UTerritoryCollectibleSubsystem* UTerritoryDossierWidget::GetCollectibleSubsystem
 	return World ? World->GetSubsystem<UTerritoryCollectibleSubsystem>() : nullptr;
 }
 
+void UTerritoryDossierWidget::FillAchievementsGrid()
+{
+	if (!AchievementsGrid && !AchievementsProgressText)
+	{
+		return;
+	}
+
+	const FTerritoryAchievementSummary Summary = GetAchievementProgressSnapshot(this);
+
+	if (AchievementsProgressText)
+	{
+		AchievementsProgressText->SetText(GetAchievementProgressText(Summary));
+	}
+
+	if (!AchievementsGrid)
+	{
+		return;
+	}
+
+	if (AchievementsGrid->GetEntryWidgetClass() == nullptr)
+	{
+		// Same contract as the collectibles grid: EntryWidgetClass is protected and has no
+		// setter, and a list without one renders nothing, so name the asset to assign.
+		UE_LOG(LogTerritory, Warning,
+			TEXT("[Dossier] %s exposes an achievements TileView with no entry widget class. ")
+			TEXT("Assign %s to it, or the grid renders nothing."),
+			*GetNameSafe(this),
+			AchievementTileWidgetClass
+				? *AchievementTileWidgetClass->GetPathName()
+				: TEXT("/Game/TerritoryFramework/UI/WBP_AchievementTile"));
+		return;
+	}
+
+	AchievementTileEntries.Reset();
+	TArray<UObject*> Items;
+
+	const UTerritoryAchievementSubsystem* Achievements = GetAchievementSubsystem(this);
+	const TArray<FTerritoryAchievementView> Views = Achievements
+		? Achievements->BuildAchievementViews()
+		: TArray<FTerritoryAchievementView>();
+
+	Items.Reserve(Views.Num());
+	for (const FTerritoryAchievementView& View : Views)
+	{
+		// Same ownership rule as the history and collectible entries: the tile view only
+		// holds its items while they sit in its item array, so the shell keeps them alive.
+		UTerritoryAchievementTileObject* Entry = NewObject<UTerritoryAchievementTileObject>(this);
+		Entry->SetAchievementView(View);
+		AchievementTileEntries.Add(Entry);
+		Items.Add(Entry);
+	}
+
+	AchievementsGrid->SetListItems(Items);
+}
+
+FText UTerritoryDossierWidget::GetAchievementProgressText(const FTerritoryAchievementSummary& Summary)
+{
+	if (!Summary.bProgressKnown)
+	{
+		// Milestones the campaign holds are still counted (UnlockedCount), so the line says
+		// what is missing instead of pretending the player earned nothing.
+		return Summary.UnlockedCount > 0
+			? FText::Format(LOCTEXT("DossierAchievementsUnscoped", "{0} milestone(s) earned  |  the authored set is not configured"),
+				FText::AsNumber(Summary.UnlockedCount))
+			: LOCTEXT("DossierAchievementsUnknown", "Milestone progress is not known on this client.");
+	}
+
+	if (Summary.UnknownTagCount > 0)
+	{
+		return FText::Format(
+			LOCTEXT("DossierAchievementsWithUnknown", "Earned {0} of {1}  |  {2} earned milestone(s) are no longer in the authored set"),
+			FText::AsNumber(Summary.UnlockedCount),
+			FText::AsNumber(Summary.TotalCount),
+			FText::AsNumber(Summary.UnknownTagCount));
+	}
+
+	return FText::Format(
+		LOCTEXT("DossierAchievementsProgress", "Earned {0} of {1}"),
+		FText::AsNumber(Summary.UnlockedCount),
+		FText::AsNumber(Summary.TotalCount));
+}
+
+FTerritoryAchievementSummary UTerritoryDossierWidget::GetAchievementProgressSnapshot(const UObject* WorldContextObject)
+{
+	const UTerritoryAchievementSubsystem* Achievements = GetAchievementSubsystem(WorldContextObject);
+	return Achievements ? Achievements->GetAchievementSummary() : FTerritoryAchievementSummary();
+}
+
+UTerritoryAchievementSubsystem* UTerritoryDossierWidget::GetAchievementSubsystem(const UObject* WorldContextObject)
+{
+	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UTerritoryAchievementSubsystem>() : nullptr;
+}
+
 void UTerritoryDossierWidget::WriteHeaderText()
 {
 	if (TitleText)
@@ -447,6 +545,9 @@ void UTerritoryDossierWidget::SetDossierDrawer(ETerritoryDossierDrawer InDrawer)
 	{
 	case ETerritoryDossierDrawer::Collectibles:
 		FillCollectiblesGrid();
+		break;
+	case ETerritoryDossierDrawer::Achievements:
+		FillAchievementsGrid();
 		break;
 	case ETerritoryDossierDrawer::Logs:
 		RefreshLogs();
@@ -634,6 +735,7 @@ void UTerritoryDossierWidget::RefreshDossier()
 	RefreshLogs();
 	RefreshStatistics();
 	FillCollectiblesGrid();
+	FillAchievementsGrid();
 }
 
 void UTerritoryDossierWidget::RefreshLogs()

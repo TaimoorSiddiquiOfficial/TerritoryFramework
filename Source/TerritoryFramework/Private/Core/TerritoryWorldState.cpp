@@ -15,6 +15,7 @@
 #include "Subsystems/TerritoryCounterAttackSubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
+#include "Subsystems/TerritoryAchievementSubsystem.h"
 #include "SaveSystemStatics.h"
 #include "Subsystems/NarrativeSaveSubsystem.h"
 #include "Engine/Level.h"
@@ -218,6 +219,11 @@ void ATerritoryWorldState::BeginPlay()
 		// of them, and a late join would read an empty grid as "nothing found".
 		PublishCollectibleFindings();
 
+		// Achievements are derived from the fact ledger, so the same seeding rule applies:
+		// without this a session that opens with milestones already unlocked would
+		// replicate none of them and a late join would read the page as "nothing yet".
+		PublishAchievementUnlocks();
+
 		// Actor BeginPlay order is not guaranteed. Seed summaries for Territory actors
 		// that registered before this WorldState; territories that start later publish
 		// their own summary from ATerritoryVolume::BeginPlay.
@@ -269,6 +275,8 @@ void ATerritoryWorldState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(ATerritoryWorldState, bEvidenceLedgerPublished);
 	DOREPLIFETIME(ATerritoryWorldState, ReplicatedCollectibleFindings);
 	DOREPLIFETIME(ATerritoryWorldState, bCollectibleFindingsPublished);
+	DOREPLIFETIME(ATerritoryWorldState, ReplicatedAchievementUnlocks);
+	DOREPLIFETIME(ATerritoryWorldState, bAchievementUnlocksPublished);
 }
 
 #if WITH_EDITOR
@@ -1386,6 +1394,7 @@ void ATerritoryWorldState::ExportPersistentState()
 		PublishDiplomacyReadModel();
 		PublishEvidenceLedger();
 		PublishCollectibleFindings();
+		PublishAchievementUnlocks();
 
 		if (UTerritoryUpgradeSubsystem* Upgrades = World->GetSubsystem<UTerritoryUpgradeSubsystem>())
 		{
@@ -1448,6 +1457,7 @@ void ATerritoryWorldState::ImportPersistentState()
 	ReplicatedCaptureSummaries = SavedStrategicDirectory;
 	ReplicatedEvidence = SavedEvidence;
 	ReplicatedCollectibleFindings = SavedCollectibleFindings;
+	ReplicatedAchievementUnlocks = SavedAchievementUnlocks;
 	// Scheduler restoration migrates the incoming records, never the old campaign.
 	ApplyDirectoryRetirements(false);
 	ReconcileUnloadedHierarchy();
@@ -1465,6 +1475,7 @@ void ATerritoryWorldState::SyncSubsystemsFromReplicatedState()
 	SyncUpgradeSubsystemFromReplicatedState();
 	SyncEvidenceLedgerFromReplicatedState();
 	SyncCollectibleFindingsFromReplicatedState();
+	SyncAchievementUnlocksFromReplicatedState();
 	// P0-03: Capture summary sync removed — TerritoryVolume is sole ownership authority.
 	// ApplyPendingCaptureSummaries and OnTerritoryRegistered removed entirely.
 }
@@ -1824,6 +1835,85 @@ bool ATerritoryWorldState::IsCollectibleReadModelReady() const
 	return HasAuthority() || bCollectibleFindingsPublished;
 }
 
+// ─── Achievement unlocks projection ───
+
+void ATerritoryWorldState::PublishAchievementUnlocks()
+{
+	if (!HasAuthority()) return;
+
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>();
+	if (!Achievements || !Achievements->IsAchievementLedgerReady()) return;
+
+	ReplicatedAchievementUnlocks = Achievements->GetPersistentState();
+
+	// Keep the save mirror in step with the published window, for the same reason as the
+	// collectible projection: the mirror is written only at a publish boundary.
+	SavedAchievementUnlocks = ReplicatedAchievementUnlocks;
+
+	// Server-set only, and declared after the rows array, so a client applies the window
+	// before it reads the readiness flag.
+	bAchievementUnlocksPublished = true;
+
+	ForceNetUpdate();
+}
+
+void ATerritoryWorldState::SyncAchievementUnlocksFromReplicatedState()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>();
+	if (!Achievements) return;
+
+	// On the authority this restores state after a save import; on a client it hydrates the
+	// read model from the replicated window.
+	Achievements->RestorePersistentState(ReplicatedAchievementUnlocks);
+}
+
+void ATerritoryWorldState::OnRep_AchievementUnlockState()
+{
+	SyncAchievementUnlocksFromReplicatedState();
+}
+
+void ATerritoryWorldState::OnAchievementUnlockedLive(const FTerritoryAchievementUnlock& Unlock)
+{
+	if (!HasAuthority()) return;
+
+	UWorld* World = GetWorld();
+	UTerritoryAchievementSubsystem* Achievements = World
+		? World->GetSubsystem<UTerritoryAchievementSubsystem>() : nullptr;
+	if (!Achievements) return;
+
+	// The authority owns the window, including its retention rule, so copy its state
+	// rather than appending: a peer that missed an earlier unlock would otherwise
+	// publish a window that disagrees with the server.
+	ReplicatedAchievementUnlocks = Achievements->GetPersistentState();
+	// SavedAchievementUnlocks is deliberately NOT mirrored here: this class defines the
+	// save mirror as "the state at the last save boundary", which only
+	// PublishAchievementUnlocks (BeginPlay and ExportPersistentState) is allowed to move.
+	bAchievementUnlocksPublished = true;
+
+	UE_LOG(LogTerritory, Verbose, TEXT("[Achievements] Live unlock %s recorded; publishing %d row(s)."),
+		*Unlock.AchievementTag.ToString(), ReplicatedAchievementUnlocks.Num());
+
+	ForceNetUpdate();
+}
+
+TArray<FTerritoryAchievementUnlock> ATerritoryWorldState::GetAchievementUnlocks() const
+{
+	return ReplicatedAchievementUnlocks;
+}
+
+bool ATerritoryWorldState::IsAchievementReadModelReady() const
+{
+	// Same rule as the other projections: a server is always ready, a client only once
+	// the unlock window has actually arrived.
+	return HasAuthority() || bAchievementUnlocksPublished;
+}
+
 void ATerritoryWorldState::SyncCounterAttackSubsystemFromReplicatedState()
 {
 	if (UWorld* World = GetWorld())
@@ -1893,6 +1983,13 @@ void ATerritoryWorldState::SubscribeToLiveUpdates()
 	{
 		Collectibles->OnCollectibleFound.AddDynamic(this, &ATerritoryWorldState::OnCollectibleFoundLive);
 	}
+
+	// Milestones are derived from facts, but they are recorded state of their own, so the
+	// world listens for them the same way it listens for collectible findings.
+	if (UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>())
+	{
+		Achievements->OnAchievementUnlocked.AddDynamic(this, &ATerritoryWorldState::OnAchievementUnlockedLive);
+	}
 }
 
 void ATerritoryWorldState::UnsubscribeFromLiveUpdates()
@@ -1931,6 +2028,11 @@ void ATerritoryWorldState::UnsubscribeFromLiveUpdates()
 	if (UTerritoryCollectibleSubsystem* Collectibles = World->GetSubsystem<UTerritoryCollectibleSubsystem>())
 	{
 		Collectibles->OnCollectibleFound.RemoveDynamic(this, &ATerritoryWorldState::OnCollectibleFoundLive);
+	}
+
+	if (UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>())
+	{
+		Achievements->OnAchievementUnlocked.RemoveDynamic(this, &ATerritoryWorldState::OnAchievementUnlockedLive);
 	}
 }
 

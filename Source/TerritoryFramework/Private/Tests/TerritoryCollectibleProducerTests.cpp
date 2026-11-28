@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/DefaultPawn.h"
 #include "Interaction/TerritoryCollectiblePickup.h"
+#include "NativeGameplayTags.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
 
 /**

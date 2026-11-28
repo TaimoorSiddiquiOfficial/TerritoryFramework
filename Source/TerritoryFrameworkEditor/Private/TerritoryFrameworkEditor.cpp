@@ -4,6 +4,7 @@
 #include "Assets/TerritoryAuthoringMenu.h"
 #include "Core/TerritoryDefinition.h"
 #include "Core/TerritoryCollectibleDefinition.h"
+#include "Core/TerritoryAchievementDefinition.h"
 #include "Core/TerritoryFloorVolume.h"
 #include "Core/TerritoryGuardSpawnPoint.h"
 #include "Core/TerritoryDeveloperSettings.h"
@@ -711,6 +712,7 @@ void FTerritoryFrameworkEditorModule::RegisterTerritoryAssetTypes()
 	const FText StoryMenu = LOCTEXT("TerritoryStoryAssetSubMenu", "Story & Quests");
 	const FText UpgradeMenu = LOCTEXT("TerritoryUpgradeAssetSubMenu", "Upgrades & Progression");
 	const FText CollectionMenu = LOCTEXT("TerritoryCollectibleAssetSubMenu", "Collectibles & Discovery");
+	const FText AchievementMenu = LOCTEXT("TerritoryAchievementAssetSubMenu", "Achievements & Milestones");
 	Register(UTerritoryCinematicLightRigProfile::StaticClass(),
 		LOCTEXT("TerritoryLightRigProfileAsset", "Territory Cinematic Light Rig Profile"),
 		LOCTEXT("TerritoryLightRigProfileDescription", "Optional character lights for Narrative shots and cutscenes, with a project control panel for authoring the look."),
@@ -855,6 +857,20 @@ void FTerritoryFrameworkEditorModule::RegisterTerritoryAssetTypes()
 			"The campaign's completion list: which authored collectibles the Dossier counts, so \"found 7 of 24\" is a real number rather than a guess."),
 		CollectionMenu,
 		FColor(186, 138, 76));
+	Register(
+		UTerritoryAchievementDefinition::StaticClass(),
+		LOCTEXT("TerritoryAchievementAsset", "Territory Achievement"),
+		LOCTEXT("TerritoryAchievementDescription",
+			"One milestone: its identity tag, the evidence a campaign must already have recorded, and what the Dossier shows once it unlocks."),
+		AchievementMenu,
+		FColor(214, 176, 96));
+	Register(
+		UTerritoryAchievementSet::StaticClass(),
+		LOCTEXT("TerritoryAchievementSetAsset", "Territory Achievement Set"),
+		LOCTEXT("TerritoryAchievementSetDescription",
+			"The campaign's milestone list: which authored achievements the Dossier counts, so \"12 of 30\" is a real number rather than whatever happens to be unlocked."),
+		AchievementMenu,
+		FColor(196, 158, 84));
 }
 
 void FTerritoryFrameworkEditorModule::UnregisterTerritoryAssetTypes()

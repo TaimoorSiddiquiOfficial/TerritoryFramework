@@ -10,6 +10,7 @@
 #include "Combat/TerritoryAssaultCharacter.h"
 #include "Core/TerritoryDefinition.h"
 #include "Core/TerritoryCollectibleDefinition.h"
+#include "Core/TerritoryAchievementDefinition.h"
 #include "Core/TerritoryFloorVolume.h"
 #include "Core/TerritoryDisguiseProfile.h"
 #include "Core/TerritoryGuardCharacter.h"
@@ -153,6 +154,16 @@ UTerritoryCollectibleDefinitionFactory::UTerritoryCollectibleDefinitionFactory()
 UTerritoryCollectibleSetFactory::UTerritoryCollectibleSetFactory()
 {
 	InitializeFor(UTerritoryCollectibleSet::StaticClass());
+}
+
+UTerritoryAchievementDefinitionFactory::UTerritoryAchievementDefinitionFactory()
+{
+	InitializeFor(UTerritoryAchievementDefinition::StaticClass());
+}
+
+UTerritoryAchievementSetFactory::UTerritoryAchievementSetFactory()
+{
+	InitializeFor(UTerritoryAchievementSet::StaticClass());
 }
 
 UTerritoryQuestCascadeRecipeFactory::UTerritoryQuestCascadeRecipeFactory()
