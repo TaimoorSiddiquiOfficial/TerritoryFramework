@@ -721,6 +721,24 @@ void UTerritoryDossierWidget::RefreshStatistics()
 		}
 	}
 
+	// A page of bare numbers reads as debug output, so it gets a title the way the other pages do.
+	if (WidgetTree)
+	{
+		if (UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass()))
+		{
+			Title->SetText(LOCTEXT("DossierStatisticsTitle", "Campaign statistics"));
+			if (StatisticsEmptyText)
+			{
+				Title->SetFont(StatisticsEmptyText->GetFont());
+			}
+			Title->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 1.f)));
+			if (UVerticalBoxSlot* TitleSlot = StatisticsEntries->AddChildToVerticalBox(Title))
+			{
+				TitleSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+			}
+		}
+	}
+
 	if (UWidget* Row = BuildStatisticRow(LOCTEXT("DossierStatRecorded", "Facts recorded"), FText::AsNumber(State.TotalRecordedCount)))
 	{
 		StatisticsEntries->AddChildToVerticalBox(Row);
@@ -777,8 +795,19 @@ UWidget* UTerritoryDossierWidget::BuildStatisticRow(const FText& Label, const FT
 	}
 	ValueText->SetColorAndOpacity(FSlateColor(FLinearColor(0.902f, 0.824f, 0.478f, 1.f)));
 
-	Row->AddChildToHorizontalBox(LabelText);
-	Row->AddChildToHorizontalBox(ValueText);
+	// The label takes the leftover width so every value lands in one column: without it the numbers
+	// sit wherever the label happens to end and the page cannot be scanned down the right edge.
+	if (UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(LabelText))
+	{
+		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	if (UHorizontalBoxSlot* ValueSlot = Row->AddChildToHorizontalBox(ValueText))
+	{
+		ValueSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		ValueSlot->SetHorizontalAlignment(HAlign_Right);
+		ValueSlot->SetVerticalAlignment(VAlign_Center);
+	}
 	return Row;
 }
 
@@ -935,16 +964,30 @@ FText UTerritoryDossierWidget::GetEvidenceMetaText(const FTerritoryDossierRecord
 
 FText UTerritoryDossierWidget::GetEvidenceEntityText(const FTerritoryDossierRecordView& Record)
 {
-	if (!Record.SubjectId.IsValid())
+	// The ledger saves stable identities, never display names, so the honest player-facing line is
+	// the place the fact happened plus a short token for the subject. The compact GUID form reads
+	// as a random word, so it is shortened to hex and the full value stays in the ledger itself.
+	FString Entity;
+	if (Record.SourceTerritory.IsValid())
+	{
+		Entity = DossierTagLeaf(Record.SourceTerritory);
+	}
+
+	if (Record.SubjectId.IsValid())
+	{
+		const FString Subject = FString::Printf(TEXT("subject %s"),
+			*Record.SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+		Entity = Entity.IsEmpty() ? Subject : FString::Printf(TEXT("%s  |  %s"), *Entity, *Subject);
+	}
+
+	if (Entity.IsEmpty())
 	{
 		// A producer may record a fact about no particular subject (a treaty, a wave). Saying so is
-		// honest; printing an empty GUID would read as corrupted data.
+		// honest; printing an empty identifier would read as corrupted data.
 		return LOCTEXT("EvidenceNoSubject", "No subject");
 	}
 
-	// Short form on purpose: the card shows this next to the headline, and the full GUID stays
-	// traceable in the meta line and in the ledger itself.
-	return FText::FromString(Record.SubjectId.ToString(EGuidFormats::Short));
+	return FText::FromString(Entity);
 }
 
 FText UTerritoryDossierWidget::GetEvidenceTimeText(const FTerritoryDossierRecordView& Record)

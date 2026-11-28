@@ -11,6 +11,9 @@
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "GameplayTagsManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -370,6 +373,39 @@ namespace
 		TEXT("Development-only: save to disk and reload while a Territory assault is live. Optional args: <SaveName> <Slot>."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
 			&SaveReloadDebugActiveAssault));
+
+	/**
+	 * The editor loads a project's compiled game text only for the localization
+	 * preview, and the engine exposes that switch to the editor UI alone: neither
+	 * Python nor a console command can reach EnableGameLocalizationPreview. Without
+	 * it a culture switch moves the editor's own menus and nothing else, so a
+	 * translator cannot tell a missing translation from an unloaded resource.
+	 */
+	static void SetGameLocalizationPreview(const TArray<FString>& Args, UWorld* World)
+	{
+		FTextLocalizationManager& LocalizationManager = FTextLocalizationManager::Get();
+
+		const FString RequestedCulture = Args.Num() > 0 ? Args[0].TrimStartAndEnd() : FString();
+		if (RequestedCulture.IsEmpty() || RequestedCulture.Equals(TEXT("off"), ESearchCase::IgnoreCase))
+		{
+			LocalizationManager.DisableGameLocalizationPreview();
+			UE_LOG(LogTerritory, Display,
+				TEXT("[Localization] game localization preview off; widgets are back on the native culture '%s'."),
+				*FInternationalization::Get().GetCurrentCulture()->GetName());
+			return;
+		}
+
+		LocalizationManager.EnableGameLocalizationPreview(RequestedCulture);
+		UE_LOG(LogTerritory, Display,
+			TEXT("[Localization] game localization preview on for '%s'; the culture now in effect is '%s'."),
+			*RequestedCulture, *FInternationalization::Get().GetCurrentCulture()->GetName());
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GTerritoryGameLocalizationPreviewCommand(
+		TEXT("Territory.Debug.GameLocalizationPreview"),
+		TEXT("Development-only: load a culture's compiled game text into the editor so widgets can be read in that language. Usage: Territory.Debug.GameLocalizationPreview <pt-PT|pt-BR|...|off>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			&SetGameLocalizationPreview));
 }
 #endif
 

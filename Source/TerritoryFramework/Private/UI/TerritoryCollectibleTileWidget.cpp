@@ -165,18 +165,23 @@ void UTerritoryCollectibleTileWidget::RefreshView()
 	if (IconImage)
 	{
 		// Authored icons are soft references: a grid must not force every collectible icon
-		// into memory to draw the first page. A missing icon keeps the authored brush.
-		if (bHasView && !View.Icon.IsNull())
+		// into memory to draw the first page.
+		UTexture2D* IconTexture = (bHasView && !View.Icon.IsNull()) ? View.Icon.LoadSynchronous() : nullptr;
+		if (IconTexture)
 		{
-			if (UTexture2D* IconTexture = View.Icon.LoadSynchronous())
-			{
-				IconImage->SetBrushFromTexture(IconTexture, true);
-			}
+			IconImage->SetBrushFromTexture(IconTexture, true);
 		}
 
-		// An unfound collectible is drawn dimmed so the found ones stand out.
-		IconImage->SetColorAndOpacity(bHasView && View.bFound
-			? FLinearColor::White
-			: FLinearColor(0.35f, 0.35f, 0.38f, 1.0f));
+		// An Image with an empty brush paints solid white, so a collectible without an
+		// authored icon drew a white box over the tile. Hide the icon instead: an empty
+		// slot that looks intentional beats a white rectangle that looks broken.
+		IconImage->SetVisibility(IconTexture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (IconTexture)
+		{
+			// An unfound collectible is drawn dimmed so the found ones stand out.
+			IconImage->SetColorAndOpacity(bHasView && View.bFound
+				? FLinearColor::White
+				: FLinearColor(0.35f, 0.35f, 0.38f, 1.0f));
+		}
 	}
 }
