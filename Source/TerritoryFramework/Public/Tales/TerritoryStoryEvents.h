@@ -452,3 +452,74 @@ public:
 protected:
 	virtual FString GetGraphDisplayText_Implementation() override;
 };
+
+/**
+ * A choice the player made that changes how a named character - and optionally the faction
+ * they belong to - feels about the player.
+ *
+ * Author this on the dialogue node or quest task that represents the choice. The subject is
+ * the same stable id the evidence ledger uses for that character, so the Dossier's NPC
+ * Relationships page can show the choice and the standing it produced. The faction half is
+ * routed to UTerritoryDiplomacySubsystem, which already owns faction reputation - this event
+ * never keeps a second copy of it.
+ *
+ * By default every occurrence counts: the choice is recorded with a context id derived from
+ * this event, the subject and the campaign time, so a save/restore that re-fires the same
+ * node at the same moment stays idempotent, while a second conversation can move the
+ * standing again. Turn on OncePerCampaign for a choice that may only ever count once.
+ */
+UCLASS(BlueprintType, Blueprintable, EditInlineNew,
+	meta=(DisplayName="Territory Relationship Choice"))
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipChoiceEvent : public UTerritoryNarrativeEvent
+{
+	GENERATED_BODY()
+
+public:
+	UTerritoryRelationshipChoiceEvent();
+
+	/** Stable id of the character whose standing the choice moves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(DisplayName="Character Id",
+			ToolTip="The character's stable GUID, the same identity the evidence ledger records against. The NPC's authored id lives on its character definition."))
+	FGuid SubjectId;
+
+	/** How much standing moves. Negative values are a loss of standing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-500", ClampMax="500",
+			ToolTip="Example: +10 when the player keeps their word, -25 when they rob the character."))
+	int32 StandingDelta = 10;
+
+	/**
+	 * Optional faction whose reputation moves with the same choice. Leave empty when the
+	 * choice only concerns the character.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(Categories="Narrative.Factions",
+			ToolTip="Example: Narrative.Factions.Heroes when helping their people counts for the faction too."))
+	FGameplayTag FactionTag;
+
+	/** How much that faction's reputation moves. Ignored when no faction is named. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-500", ClampMax="500",
+			ToolTip="Example: +5 reputation when the player helps a faction member in public."))
+	int32 FactionReputationDelta = 0;
+
+	/** Designer-facing reason, shown on the Dossier's NPC Relationships page. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ToolTip="Example: Kept their word about the missing shipment."))
+	FText Reason;
+
+	/**
+	 * When true this event can only ever move the standing once per campaign. When false
+	 * (default) every occurrence counts, which is what a repeatable choice needs.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ToolTip="Enable for a one-time story choice. Leave off for a choice the player can make again."))
+	bool bOncePerCampaign = false;
+
+	/** Deterministic context id for this occurrence of the event. */
+	FGuid ResolveContextId(int32 CampaignTimeSeconds) const;
+
+	virtual void ExecuteEventInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent) override;
+	virtual FString GetGraphDisplayText_Implementation() override;
+};

@@ -5026,7 +5026,8 @@ bool FTFTalesCompleteConditionEventAudit::RunTest(const FString& Parameters)
 		UTerritoryExposureCondition::StaticClass(),
 		UTerritoryStealthEvidenceCondition::StaticClass(),
 		UTerritorySuspicionCondition::StaticClass(),
-		UTerritoryDisguiseCondition::StaticClass()
+		UTerritoryDisguiseCondition::StaticClass(),
+		UTerritoryRelationshipCondition::StaticClass()
 	};
 	const TArray<UClass*> ExpectedEvents = {
 		UTerritoryCaptureEvent::StaticClass(),
@@ -5054,7 +5055,8 @@ bool FTFTalesCompleteConditionEventAudit::RunTest(const FString& Parameters)
 		UTerritoryDisguiseIdentityCheckEvent::StaticClass(),
 		UTerritoryPlayCutsceneEvent::StaticClass(),
 		UTerritoryPlaceCapturedEvent::StaticClass(),
-		UTerritoryUpgradePlaceEvent::StaticClass()
+		UTerritoryUpgradePlaceEvent::StaticClass(),
+		UTerritoryRelationshipChoiceEvent::StaticClass()
 	};
 
 	auto AuditClasses = [this](const TArray<UClass*>& Classes,

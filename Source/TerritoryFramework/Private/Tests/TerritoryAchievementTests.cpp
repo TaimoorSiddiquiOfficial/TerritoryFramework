@@ -176,6 +176,11 @@ bool FTerritoryAchievementOrphanTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// The project ships an authored milestone set, so "no authored definition" has to be
+	// said explicitly rather than by relying on an empty configuration.
+	UTerritoryAchievementSet* NoAuthoredSet = NewObject<UTerritoryAchievementSet>(Achievements);
+	FTFUserAchievementContract::InjectAchievementSet(*Achievements, NoAuthoredSet);
+
 	FTerritoryAchievementUnlock Unlock;
 	Unlock.AchievementTag = TerritoryAchievementTags::Achievement.GetTag();
 	Unlock.ContextId = UTerritoryAchievementSubsystem::MakeAchievementContextId(TEXT("Orphan"));
@@ -336,6 +341,80 @@ bool FTerritoryAchievementContractTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Different keys produce different ids"),
 		UTerritoryAchievementSubsystem::MakeAchievementContextId(TEXT("One")) !=
 		UTerritoryAchievementSubsystem::MakeAchievementContextId(TEXT("Two")));
+
+	return true;
+}
+
+/**
+ * The Steam Integration Kit is optional: the project ships with that plugin disabled, and a
+ * build without it must still unlock, save and report milestones. The bridge reaches the kit
+ * by script path and calls one named function, so this test pins both halves of that contract:
+ * with the plugin off nothing resolves and the local unlock still lands, and if somebody ever
+ * enables the plugin the class and the function the bridge calls must exist.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerritorySteamBridgeIsOptionalTest,
+	"TerritoryFramework.Achievement.Contract.SteamDeliveryIsOptionalAndNamed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritorySteamBridgeIsOptionalTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* LibraryPath = TEXT("/Script/SteamIntegrationKit.SIK_UserStatsLibrary");
+
+	UClass* LibraryClass = FindObject<UClass>(nullptr, LibraryPath);
+	if (!LibraryClass)
+	{
+		LibraryClass = LoadObject<UClass>(nullptr, LibraryPath);
+	}
+
+	if (LibraryClass)
+	{
+		TestNotNull(TEXT("The bridge's call target exists when the kit is in the build"),
+			LibraryClass->FindFunctionByName(TEXT("SetAchievement")));
+	}
+	else
+	{
+		AddInfo(TEXT("The Steam Integration Kit is not in this build; unlocks stay local, which is the shipped state."));
+	}
+
+	// The local authority must not care either way: the same unlock path records the milestone.
+	FWorldContext Context;
+	UWorld* World = TerritoryAchievementTests::CreateStartedWorld(Context, false);
+	if (!World)
+	{
+		AddError(TEXT("The fixture world could not be created"));
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryAchievementTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>();
+	UTerritoryEvidenceLedgerSubsystem* Ledger = World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>();
+	if (!Achievements || !Ledger)
+	{
+		AddError(TEXT("The world is missing its achievement authority or its ledger"));
+		return false;
+	}
+
+	// One authored milestone, so the unlock travels the same path a real one does:
+	// Steam is delivery, never the record. Nothing here needs the kit to be installed.
+	const FGameplayTag Milestone = TerritoryAchievementTags::Achievement.GetTag();
+	UTerritoryAchievementSet* Set = TerritoryAchievementTests::MakeSetWithOneMilestone(Achievements, Milestone, 1);
+	FTFUserAchievementContract::InjectAchievementSet(*Achievements, Set);
+
+	const FTerritoryAchievementMutationResult Result = Achievements->UnlockAchievement(
+		Milestone,
+		UTerritoryAchievementSubsystem::MakeAchievementContextId(TEXT("SteamBridgeIsOptional")));
+
+	if (!Result.bSuccess)
+	{
+		AddError(FString::Printf(TEXT("A local unlock must not depend on the Steam kit: %s"),
+			*Result.FailureReason.ToString()));
+		return false;
+	}
+
+	TestTrue(TEXT("The unlock is held locally"),
+		Achievements->HasAchievement(Result.Unlock.AchievementTag));
+	TestEqual(TEXT("The ledger counts one unlock"), Achievements->GetTotalRecordedUnlockCount(), 1);
 
 	return true;
 }

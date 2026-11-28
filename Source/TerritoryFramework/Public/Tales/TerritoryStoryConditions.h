@@ -512,3 +512,61 @@ public:
 protected:
 	virtual FString GetGraphDisplayText_Implementation() override;
 };
+
+/** Which relationship value the condition reads. */
+UENUM(BlueprintType)
+enum class ETerritoryRelationshipQuery : uint8
+{
+	/** The campaign's standing with one named character. */
+	Standing,
+	/** The faction's reputation, as UTerritoryDiplomacySubsystem keeps it. */
+	FactionReputation
+};
+
+/**
+ * Gates a dialogue choice, quest task or event on how a named character feels about the
+ * player, or on a faction's reputation.
+ *
+ * Use it for the second half of a relationship: the choice that moves standing is
+ * UTerritoryRelationshipChoiceEvent, and this condition is how the story notices the result
+ * ("only offer the apology line when standing has dropped below zero").
+ */
+UCLASS(BlueprintType, Blueprintable, EditInlineNew, meta=(DisplayName="Territory Relationship"))
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipCondition : public UTerritoryNarrativeCondition
+{
+	GENERATED_BODY()
+
+public:
+	/** Which value to read. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition")
+	ETerritoryRelationshipQuery Query = ETerritoryRelationshipQuery::Standing;
+
+	/** The character whose standing is read. Only used by the Standing query. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
+		meta=(EditCondition="Query == ETerritoryRelationshipQuery::Standing", EditConditionHides,
+			DisplayName="Character Id",
+			ToolTip="The same stable GUID the relationship choice event and the evidence ledger use for this character."))
+	FGuid SubjectId;
+
+	/** The faction whose reputation is read. Only used by the FactionReputation query. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
+		meta=(EditCondition="Query == ETerritoryRelationshipQuery::FactionReputation", EditConditionHides,
+			Categories="Narrative.Factions",
+			ToolTip="Example: Narrative.Factions.Bandits to check whether the player has burned that bridge."))
+	FGameplayTag FactionTag;
+
+	/** How the read value is compared against the value below. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition")
+	ETerritoryIntegerComparison Comparison = ETerritoryIntegerComparison::AtLeast;
+
+	/** The value the standing or reputation is compared against. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
+		meta=(ToolTip="Example: At Least 20 standing unlocks the trusted-only line."))
+	int32 Value = 0;
+
+protected:
+public:
+	virtual bool CheckConditionInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent) override;
+protected:
+	virtual FString GetGraphDisplayText_Implementation() override;
+};

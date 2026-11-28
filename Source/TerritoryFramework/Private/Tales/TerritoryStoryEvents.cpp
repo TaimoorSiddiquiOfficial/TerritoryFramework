@@ -11,6 +11,8 @@
 #include "LevelSequence.h"
 #include "Tales/TalesComponent.h"
 #include "Engine/World.h"
+#include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Subsystems/TerritoryControlSubsystem.h"
@@ -729,4 +731,82 @@ FString UTerritoryPlayCutsceneEvent::GetGraphDisplayText_Implementation()
 	return FString::Printf(TEXT("Cutscene: play %s"),
 		CutsceneSequence.IsNull() ? TEXT("(none authored)")
 			: *CutsceneSequence.GetAssetName());
+}
+
+UTerritoryRelationshipChoiceEvent::UTerritoryRelationshipChoiceEvent()
+{
+	// The choice moves durable state, so a save/load must not replay it on its own. The
+	// context id still makes an accidental re-fire harmless.
+	bRefireOnLoad = false;
+}
+
+FGuid UTerritoryRelationshipChoiceEvent::ResolveContextId(int32 CampaignTimeSeconds) const
+{
+	// A once-per-campaign choice ignores the clock: the same authored node is the same
+	// choice forever. A repeatable choice includes it, so a re-fire at the same campaign
+	// moment (a save restore) stays idempotent while a later conversation counts again.
+	const FString Key = bOncePerCampaign
+		? FString::Printf(TEXT("%s|%s"), *GetPathName(), *SubjectId.ToString(EGuidFormats::Digits))
+		: FString::Printf(TEXT("%s|%s|%d"), *GetPathName(), *SubjectId.ToString(EGuidFormats::Digits), CampaignTimeSeconds);
+
+	return UTerritoryRelationshipSubsystem::MakeStandingContextId(Key);
+}
+
+void UTerritoryRelationshipChoiceEvent::ExecuteEventInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent)
+{
+	if (!CanRunTerritoryEvent(this, Target, Controller, NarrativeComponent))
+	{
+		UE_LOG(LogTerritory, Warning,
+			TEXT("[RelationshipChoice] '%s' was skipped: its Narrative conditions are not satisfied."),
+			*GetName());
+		return;
+	}
+
+	UWorld* World = TerritoryTales::ResolveWorld(this, Target, Controller, NarrativeComponent);
+	if (!World)
+	{
+		UE_LOG(LogTerritory, Warning,
+			TEXT("[RelationshipChoice] '%s' has no world to record against."), *GetName());
+		return;
+	}
+
+	UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>();
+	if (!Relationships)
+	{
+		UE_LOG(LogTerritory, Warning,
+			TEXT("[RelationshipChoice] '%s' found no relationship authority in this world."), *GetName());
+		return;
+	}
+
+	// One campaign clock for the whole plugin: the same resolver the evidence ledger uses.
+	const int32 CampaignTimeSeconds = static_cast<int32>(FMath::FloorToDouble(
+		UTerritoryEvidenceLedgerSubsystem::ResolveCampaignGameTime(this)));
+
+	const FGuid ContextId = ResolveContextId(CampaignTimeSeconds);
+	const FTerritoryStandingMutationResult Result = Relationships->ApplyRelationshipChoice(
+		SubjectId, StandingDelta, FactionTag, FactionReputationDelta, ContextId, Reason);
+
+	if (!Result.bSuccess)
+	{
+		UE_LOG(LogTerritory, Warning, TEXT("[RelationshipChoice] '%s' recorded nothing: %s"),
+			*GetName(), *Result.FailureReason.ToString());
+		return;
+	}
+
+	UE_LOG(LogTerritory, Log,
+		TEXT("[RelationshipChoice] '%s' recorded %s at %d (context %s%s)."),
+		*GetName(), *SubjectId.ToString(EGuidFormats::Short), Result.Entry.Standing,
+		*ContextId.ToString(EGuidFormats::Short),
+		Result.bAlreadyApplied ? TEXT(", already applied") : TEXT(""));
+}
+
+FString UTerritoryRelationshipChoiceEvent::GetGraphDisplayText_Implementation()
+{
+	return FString::Printf(TEXT("Relationship: %s %s%d standing (%s)"),
+		SubjectId.IsValid() ? *SubjectId.ToString(EGuidFormats::Short) : TEXT("(no character)"),
+		StandingDelta >= 0 ? TEXT("+") : TEXT(""),
+		StandingDelta,
+		FactionTag.IsValid()
+			? *FString::Printf(TEXT("and %s reputation %+d"), *FactionTag.ToString(), FactionReputationDelta)
+			: TEXT("character only"));
 }

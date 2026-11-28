@@ -13,6 +13,7 @@
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryEconomySubsystem.h"
 #include "Subsystems/TerritoryRegistrySubsystem.h"
+#include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "Tales/TalesComponent.h"
 #include "Tales/TerritoryTalesUtilities.h"
 #include "UnrealFramework/NarrativeGameState.h"
@@ -564,4 +565,68 @@ FString UTerritoryResourceCondition::GetGraphDisplayText_Implementation()
 		*GetNameSafe(ResourceItem.Get()),
 		*EnumDisplayName(StaticEnum<ETerritoryIntegerComparison>(), static_cast<int64>(Comparison), TEXT("Compare")),
 		FMath::Max(0, Quantity));
+}
+
+bool UTerritoryRelationshipCondition::CheckConditionInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent)
+{
+	UWorld* World = TerritoryTales::ResolveWorld(this, Target, Controller, NarrativeComponent);
+	if (!World)
+	{
+		return false;
+	}
+
+	int32 ActualValue = 0;
+
+	if (Query == ETerritoryRelationshipQuery::Standing)
+	{
+		const UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>();
+		if (!Relationships)
+		{
+			return false;
+		}
+
+		// A client that has not received the standing window knows nothing. Treating that
+		// as zero would quietly pass "standing at most 0" on a client and not on the server,
+		// which is exactly the kind of split a dialogue gate must never have.
+		if (!Relationships->IsRelationshipLedgerReady())
+		{
+			return false;
+		}
+
+		if (!SubjectId.IsValid())
+		{
+			return false;
+		}
+
+		ActualValue = Relationships->GetStanding(SubjectId);
+	}
+	else
+	{
+		const UTerritoryDiplomacySubsystem* Diplomacy = World->GetSubsystem<UTerritoryDiplomacySubsystem>();
+		if (!Diplomacy || !FactionTag.IsValid())
+		{
+			return false;
+		}
+
+		ActualValue = Diplomacy->GetReputation(FactionTag);
+	}
+
+	const bool bPassed = UTerritoryGarrisonCondition::CompareValues(ActualValue, Comparison, Value);
+
+	// The inherited Not option is applied by the framework's condition pass
+	// (TerritoryTales::DoesConditionPass XORs it), so this only reports the comparison.
+	return bPassed;
+}
+
+FString UTerritoryRelationshipCondition::GetGraphDisplayText_Implementation()
+{
+	const FString Compared = FString::Printf(TEXT("%s %d"),
+		*EnumDisplayName(StaticEnum<ETerritoryIntegerComparison>(), static_cast<int64>(Comparison), TEXT("Compare")),
+		Value);
+
+	const FString Subject = Query == ETerritoryRelationshipQuery::Standing
+		? FString::Printf(TEXT("standing with %s"), SubjectId.IsValid() ? *SubjectId.ToString(EGuidFormats::Short) : TEXT("(no character)"))
+		: FString::Printf(TEXT("reputation of %s"), FactionTag.IsValid() ? *FactionTag.ToString() : TEXT("(no faction)"));
+
+	return FString::Printf(TEXT("Relationship: %s %s%s"), *Subject, bNot ? TEXT("not ") : TEXT(""), *Compared);
 }

@@ -933,11 +933,33 @@ void UTerritoryDossierWidget::FillRelationshipsList()
 
 	for (const FTerritoryRelationshipSubjectView& Subject : Subjects)
 	{
-		const FText Detail = FText::Format(
-			LOCTEXT("RelationshipSubjectDetail", "{0}  |  T+{1} s  |  {2} recorded fact(s)"),
-			Subject.LastFactText,
-			FText::AsNumber(FMath::RoundToInt(Subject.LastFactGameTimeSeconds)),
-			FText::AsNumber(Subject.FactCount));
+		// The row reports facts and recorded choices side by side: a person the campaign has
+		// only ever made choices about still belongs here, and then the fact columns are
+		// simply absent rather than printing a zero that looks like "nothing happened".
+		TArray<FString> Parts;
+
+		if (!Subject.LastFactText.IsEmpty())
+		{
+			Parts.Add(Subject.LastFactText.ToString());
+			Parts.Add(FText::Format(LOCTEXT("RelationshipSubjectTime", "T+{0} s"),
+				FText::AsNumber(FMath::RoundToInt(Subject.LastFactGameTimeSeconds))).ToString());
+			Parts.Add(FText::Format(LOCTEXT("RelationshipSubjectFacts", "{0} recorded fact(s)"),
+				FText::AsNumber(Subject.FactCount)).ToString());
+		}
+
+		if (Subject.bStandingKnown)
+		{
+			Parts.Add(FText::Format(LOCTEXT("RelationshipSubjectStanding", "standing {0} from {1} remembered choice(s)"),
+				FText::AsNumber(Subject.Standing),
+				FText::AsNumber(Subject.StandingChangeCount)).ToString());
+
+			if (!Subject.LastStandingReason.IsEmpty())
+			{
+				Parts.Add(Subject.LastStandingReason.ToString());
+			}
+		}
+
+		const FText Detail = FText::FromString(FString::Join(Parts, TEXT("  |  ")));
 
 		if (UWidget* Row = BuildTwoLineRow(Subject.SubjectName, Detail,
 			FLinearColor(0.729f, 0.792f, 0.757f, 1.f)))
@@ -969,18 +991,28 @@ FText UTerritoryDossierWidget::GetRelationshipSummaryText(const FTerritoryRelati
 			"This client has not received the campaign's recorded facts yet.");
 	}
 
+	// The standing half is its own authority, so it is only mentioned when the campaign's
+	// choices have actually been received: an unloaded client must not read as "net zero".
+	const FText StandingPart = Summary.bStandingKnown && Summary.TrackedSubjectCount > 0
+		? FText::Format(LOCTEXT("RelationshipSummaryStanding", "  |  {0} person(s) with remembered choices, net standing {1}"),
+			FText::AsNumber(Summary.TrackedSubjectCount),
+			FText::AsNumber(Summary.TotalStandingDelta))
+		: FText::GetEmpty();
+
 	if (!Summary.bTreatyStateKnown)
 	{
 		return FText::Format(LOCTEXT("RelationshipSummaryNoSubject",
-			"{0} faction(s) and {1} known person(s) recorded  |  no campaign faction is chosen, so no treaty state is reported."),
+			"{0} faction(s) and {1} known person(s) recorded{2}  |  no campaign faction is chosen, so no treaty state is reported."),
 			FText::AsNumber(Summary.FactionCount),
-			FText::AsNumber(Summary.SubjectCount));
+			FText::AsNumber(Summary.SubjectCount),
+			StandingPart);
 	}
 
 	return FText::Format(LOCTEXT("RelationshipSummary",
-		"{0} faction(s) and {1} known person(s) recorded"),
+		"{0} faction(s) and {1} known person(s) recorded{2}"),
 		FText::AsNumber(Summary.FactionCount),
-		FText::AsNumber(Summary.SubjectCount));
+		FText::AsNumber(Summary.SubjectCount),
+		StandingPart);
 }
 
 void UTerritoryDossierWidget::FillLoreList()

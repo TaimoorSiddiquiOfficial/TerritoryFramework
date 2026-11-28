@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "UI/TerritoryUIBlueprintLibrary.h"
 
 namespace TerritoryRelationshipPrivate
@@ -26,6 +27,13 @@ namespace TerritoryRelationshipPrivate
 	{
 		UWorld* World = ResolveWorld(WorldContextObject);
 		return World ? World->GetSubsystem<UTerritoryDiplomacySubsystem>() : nullptr;
+	}
+
+	/** The standing window, which is the only thing that records a player's choices. */
+	const UTerritoryRelationshipSubsystem* GetRelationships(const UObject* WorldContextObject)
+	{
+		UWorld* World = ResolveWorld(WorldContextObject);
+		return World ? World->GetSubsystem<UTerritoryRelationshipSubsystem>() : nullptr;
 	}
 
 	/** The territory a fact happened in, as a readable leaf, for the row's second line. */
@@ -182,6 +190,41 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 		}
 	}
 
+	// The standing window is its own authority, so a person whose standing moved belongs on
+	// this page even when no ledger fact names them: the choice itself is the relationship.
+	if (const UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipPrivate::GetRelationships(WorldContextObject))
+	{
+		for (const FTerritoryStandingEntry& Entry : Relationships->GetStandingEntries())
+		{
+			if (!Entry.SubjectId.IsValid())
+			{
+				continue;
+			}
+
+			int32 RowIndex = INDEX_NONE;
+			if (const int32* Existing = RowIndices.Find(Entry.SubjectId))
+			{
+				RowIndex = *Existing;
+			}
+			else
+			{
+				FTerritoryRelationshipSubjectView NewRow;
+				NewRow.SubjectId = Entry.SubjectId;
+				NewRow.SubjectName = FText::FromString(
+					Entry.SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+
+				RowIndex = Rows.Add(NewRow);
+				RowIndices.Add(Entry.SubjectId, RowIndex);
+			}
+
+			FTerritoryRelationshipSubjectView& Row = Rows[RowIndex];
+			Row.Standing = Entry.Standing;
+			Row.bStandingKnown = true;
+			Row.StandingChangeCount = Entry.ChangeCount;
+			Row.LastStandingReason = Entry.LastReason;
+		}
+	}
+
 	Rows.Sort([](const FTerritoryRelationshipSubjectView& A, const FTerritoryRelationshipSubjectView& B)
 	{
 		return A.LastFactGameTimeSeconds > B.LastFactGameTimeSeconds;
@@ -199,6 +242,16 @@ FTerritoryRelationshipSummary UTerritoryRelationshipLibrary::GetSummary(const UO
 
 	Summary.bFactsKnown = Ledger && Ledger->IsEvidenceLedgerReady();
 	Summary.bTreatyStateKnown = Diplomacy && Diplomacy->GetReputationSubjectFaction().IsValid();
+
+	// The standing window is what records the player's choices, so its readiness is reported
+	// separately: an unloaded client must read "unknown" rather than "nobody".
+	if (const UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipPrivate::GetRelationships(WorldContextObject))
+	{
+		const FTerritoryStandingSummary Standing = Relationships->GetSummary();
+		Summary.bStandingKnown = Standing.bStandingKnown;
+		Summary.TrackedSubjectCount = Standing.SubjectCount;
+		Summary.TotalStandingDelta = Standing.TotalDelta;
+	}
 
 	if (Summary.bFactsKnown)
 	{

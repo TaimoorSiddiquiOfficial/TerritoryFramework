@@ -80,6 +80,25 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	/** Campaign time of the most recent fact. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	double LastFactGameTimeSeconds = 0.0;
+
+	/**
+	 * The campaign's standing with this person, as UTerritoryRelationshipSubsystem records it.
+	 * Positive means the player's choices have earned their trust; negative means the reverse.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 Standing = 0;
+
+	/** False when the campaign has never moved this person's standing. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bStandingKnown = false;
+
+	/** How many accepted choices have moved this person. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 StandingChangeCount = 0;
+
+	/** The reason the player's last choice carried, when it had one. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText LastStandingReason;
 };
 
 /** Honest counts for the Relationships page header. */
@@ -105,4 +124,16 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSummary
 	/** Facts whose subject identity is not a valid GUID, so no subject row could be built. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	int32 UnknownSubjectFactCount = 0;
+
+	/** False on a client that has not received the standing window: "unknown", not "neutral". */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bStandingKnown = false;
+
+	/** How many people the campaign has moved standing with. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 TrackedSubjectCount = 0;
+
+	/** Sum of every recorded change, for a one-line read of the campaign's social ledger. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 TotalStandingDelta = 0;
 };
