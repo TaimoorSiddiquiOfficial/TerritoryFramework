@@ -18,6 +18,7 @@
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
+#include "UI/TerritoryUITheme.h"
 #include "UI/TerritoryDossierEntryObject.h"
 #include "UI/TerritoryDossierRowWidget.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
@@ -79,6 +80,7 @@ void UTerritoryDossierWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	BuildNativeLayout();
+	ApplyTypeScale();
 	RefreshDossier();
 	// The dashboard seats three columns; the first pass after construct decides whether this
 	// widget is wide enough for them, and NativeTick re-checks whenever that answer changes.
@@ -100,15 +102,18 @@ void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
 {
 	// GetCachedGeometry is empty before the first paint, so a zero width means "not measured
 	// yet" rather than "very narrow": collapsing on it would flash the pages' previews away
-	// and back on every open.
-	const float Width = GetCachedGeometry().GetLocalSize().X;
-	if (Width <= 0.f || FMath::IsNearlyEqual(Width, LastDashboardWidth, 1.f))
+	// and back on every open. The width is read in screen pixels, not local units: a small
+	// window still reports the design's local size after DPI scaling, and the previews have to
+	// answer to the space the player actually sees.
+	const FGeometry& Geometry = GetCachedGeometry();
+	const float PixelWidth = Geometry.GetAbsoluteSize().X;
+	if (PixelWidth <= 0.f || FMath::IsNearlyEqual(PixelWidth, LastDashboardWidth, 1.f))
 	{
 		return;
 	}
-	LastDashboardWidth = Width;
+	LastDashboardWidth = PixelWidth;
 
-	const bool bSeatsPreviews = Width >= DashboardPreviewMinimumWidth;
+	const bool bSeatsPreviews = PixelWidth >= DashboardPreviewMinimumWidth;
 	const ESlateVisibility PreviewVisibility = bSeatsPreviews ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
 	if (RightColumn)
 	{
@@ -118,6 +123,74 @@ void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
 	{
 		DashboardBottomRow->SetVisibility(PreviewVisibility);
 	}
+	if (SidebarSize)
+	{
+		// The sidebar loses width before the timeline does: the labels wrap to two lines either
+		// way, and the compact label column keeps the events readable in a small window.
+		SidebarSize->SetWidthOverride(bSeatsPreviews ? SidebarWidth : CompactSidebarWidth);
+	}
+
+	UE_LOG(LogTerritory, Display,
+		TEXT("[Dossier] layout width %.0f px (local %.0f): previews %s, sidebar %.0f."),
+		PixelWidth, Geometry.GetLocalSize().X, bSeatsPreviews ? TEXT("shown") : TEXT("hidden"),
+		bSeatsPreviews ? SidebarWidth : CompactSidebarWidth);
+}
+
+void UTerritoryDossierWidget::ApplyTypeScale()
+{
+	// Every other Territory page writes its type through TerritoryUITheme, which owns the
+	// configured interface font, the role weight and the player's text scale. The Dossier does
+	// the same here rather than trusting whatever font the authored shell happens to carry, and
+	// the generated rows copy these texts, so one pass styles the whole screen.
+	const FLinearColor TitleColor(0.694f, 0.565f, 0.361f, 1.f);   // the screen's gold
+	const FLinearColor PanelTitleColor(0.800f, 0.847f, 0.816f, 1.f);
+	const FLinearColor BodyColor(0.784f, 0.835f, 0.800f, 1.f);
+	const FLinearColor MutedColor(0.608f, 0.663f, 0.635f, 1.f);
+
+	auto Style = [](UTextBlock* Text, int32 Size, const FLinearColor& Color, ETerritoryTextRole Role)
+	{
+		if (Text)
+		{
+			TerritoryUITheme::ApplyText(Text, Size, Color, Role);
+		}
+	};
+
+	Style(TitleText, TerritoryTypography::ScreenTitle, TitleColor, ETerritoryTextRole::Title);
+	Style(StatusText, TerritoryTypography::Metadata, MutedColor, ETerritoryTextRole::Muted);
+
+	// Panel headings the authored shell names, so a designer can restyle them without C++.
+	static const FName PanelTitleNames[] = {
+		FName(TEXT("CollectiblesPanelTitle")),
+		FName(TEXT("RelationshipsPanelTitle")),
+		FName(TEXT("LogsPanelTitle")),
+		FName(TEXT("StatisticsPanelTitle")),
+		FName(TEXT("AchievementsPanelTitle"))
+	};
+	if (WidgetTree)
+	{
+		for (const FName& Name : PanelTitleNames)
+		{
+			Style(Cast<UTextBlock>(WidgetTree->FindWidget(Name)), TerritoryTypography::CardTitle,
+				PanelTitleColor, ETerritoryTextRole::Heading);
+		}
+	}
+
+	// Progress lines, empty states and placeholders are supporting copy: body size at metadata
+	// weight, never the headline size they would get from a plain import.
+	UTextBlock* ProgressTexts[] = {
+		CollectiblesProgressText, RelationshipsProgressText, LogsEmptyText, StatisticsEmptyText,
+		AchievementsProgressText, LoreProgressText, CollectiblesPreviewProgressText,
+		RelationshipsPreviewProgressText, AchievementsPreviewProgressText
+	};
+	for (UTextBlock* Text : ProgressTexts)
+	{
+		Style(Text, TerritoryTypography::Metadata, MutedColor, ETerritoryTextRole::Muted);
+	}
+
+	// The timeline's empty state speaks to the player, so it keeps body weight and colour.
+	Style(HistoryEmptyText, TerritoryTypography::Body, BodyColor, ETerritoryTextRole::Body);
+	Style(RelationshipsPlaceholderText, TerritoryTypography::Body, BodyColor, ETerritoryTextRole::Body);
+	Style(LorePlaceholderText, TerritoryTypography::Body, BodyColor, ETerritoryTextRole::Body);
 }
 
 void UTerritoryDossierWidget::NativeDestruct()
@@ -205,6 +278,7 @@ void UTerritoryDossierWidget::BindTabButton(UNarrativeCommonButtonBase* Button, 
 	// The project writes every territory button label in C++ (the authored WBP only carries the
 	// placeholder), so each tab gets its localised drawer name here rather than in the asset.
 	Button->SetButtonText(GetDossierDrawerNavText(Drawer));
+	Button->SetToolTipText(GetDossierDrawerSubtitleText(Drawer));
 
 	switch (Drawer)
 	{
@@ -740,6 +814,14 @@ FText UTerritoryDossierWidget::GetDossierDrawerText(ETerritoryDossierDrawer Draw
 
 FText UTerritoryDossierWidget::GetDossierDrawerNavText(ETerritoryDossierDrawer Drawer)
 {
+	// One line only. The nav buttons are ordinary tab buttons whose art fixes their height, so a
+	// two-line label overlapped the frame below it; the page's promise is carried by the tooltip
+	// instead, where it still comes from this file and still survives a button-art swap.
+	return GetDossierDrawerText(Drawer);
+}
+
+FText UTerritoryDossierWidget::GetDossierDrawerSubtitleText(ETerritoryDossierDrawer Drawer)
+{
 	// The reference layout labels each navigation entry with a title and a one-line promise of
 	// what the page holds. Both lines are written here, in the same place as every other label
 	// this screen owns, so a designer who swaps the button art still gets the copy.
@@ -770,8 +852,7 @@ FText UTerritoryDossierWidget::GetDossierDrawerNavText(ETerritoryDossierDrawer D
 		break;
 	}
 
-	return FText::Format(LOCTEXT("DossierNavEntryFmt", "{0}\n{1}"),
-		GetDossierDrawerText(Drawer), Subtitle);
+	return Subtitle;
 }
 
 FText UTerritoryDossierWidget::GetDossierPlaceholderText(ETerritoryDossierDrawer Drawer)

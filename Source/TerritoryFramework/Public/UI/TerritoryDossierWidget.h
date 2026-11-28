@@ -14,6 +14,7 @@ class UWidgetSwitcher;
 class UWidgetAnimation;
 class UListView;
 class UTileView;
+class USizeBox;
 class UNarrativeCommonButtonBase;
 class UTerritoryDossierRowWidget;
 class UTerritoryDossierEntryObject;
@@ -71,6 +72,9 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category="Territory|Dossier")
 	static FText GetDossierDrawerNavText(ETerritoryDossierDrawer Drawer);
+
+	/** The one-line promise of what the page holds, shown as the nav button's tooltip. */
+	static FText GetDossierDrawerSubtitleText(ETerritoryDossierDrawer Drawer);
 
 	/**
 	 * What a drawer without backing data says. Batch 1 explains the gap instead of drawing
@@ -338,6 +342,10 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UWidget> DashboardBottomRow;
 
+	/** Column that holds the sidebar, narrowed by the compact layout so the timeline keeps room. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<USizeBox> SidebarSize;
+
 	/**
 	 * Optional Relationships page. Rows are built at runtime from the diplomacy authority
 	 * and the evidence ledger, so the page needs no authored row asset; a designer who
@@ -430,6 +438,13 @@ private:
 
 	void BuildNativeLayout();
 	void BindTabButton(UNarrativeCommonButtonBase* Button, ETerritoryDossierDrawer Drawer);
+
+	/**
+	 * Puts the whole screen on the shared Territory type scale through TerritoryUITheme, so the
+	 * authored shell and every generated row use the configured interface font and the same
+	 * sizes and roles as the rest of the game's menus.
+	 */
+	void ApplyTypeScale();
 	void BindFilterChip(UNarrativeCommonButtonBase* Button, ETerritoryDossierCategory Category);
 	void WriteHeaderText();
 
@@ -470,8 +485,16 @@ private:
 	/** Last width the responsiveness pass acted on, so it only moves visibility on real changes. */
 	float LastDashboardWidth = -1.f;
 
-	/** Widget width below which the dashboard shows the timeline alone. */
-	static constexpr float DashboardPreviewMinimumWidth = 1180.f;
+	/**
+	 * Screen width below which the dashboard shows the timeline alone. The three-column
+	 * dashboard needs the design's own width: measured at 1351 px the columns still collided,
+	 * so the compact single-column timeline takes over below this.
+	 */
+	static constexpr float DashboardPreviewMinimumWidth = 1600.f;
+
+	/** Sidebar width on a wide screen, and the narrower one the compact layout uses. */
+	static constexpr float SidebarWidth = 320.f;
+	static constexpr float CompactSidebarWidth = 272.f;
 
 	/**
 	 * Fills CollectiblesGrid from the collectible authority: the authored set joined with the
