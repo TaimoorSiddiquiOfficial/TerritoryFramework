@@ -50,4 +50,24 @@ public:
 	/** Last segment of a gameplay tag, the project's only faction and territory naming. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	static FText GetTagDisplayText(FGameplayTag Tag);
+
+	/**
+	 * The name a page should print for a subject: the authored display name when the
+	 * registry knows the id, otherwise the short id the page used before a registry
+	 * existed. Never empty, so a row can always be labelled.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (DisplayName = "Get Subject Name Text"))
+	static FText GetSubjectNameText(const class UTerritorySubjectRegistry* Registry, const FGuid& SubjectId);
+
+	/**
+	 * The campaign's authored subject registry, from the project's developer settings.
+	 * Null is a valid answer (no registry configured) and callers must fall back to ids.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Subject Registry"))
+	static class UTerritorySubjectRegistry* GetSubjectRegistry(const UObject* WorldContextObject);
+
+	/** Resolve a subject name through the configured registry, falling back to the short id. */
+	static FText ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId);
 };

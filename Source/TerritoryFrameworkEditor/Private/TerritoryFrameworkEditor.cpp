@@ -5,6 +5,7 @@
 #include "Core/TerritoryDefinition.h"
 #include "Core/TerritoryCollectibleDefinition.h"
 #include "Core/TerritoryAchievementDefinition.h"
+#include "Core/TerritorySubjectDefinition.h"
 #include "Core/TerritoryFloorVolume.h"
 #include "Core/TerritoryGuardSpawnPoint.h"
 #include "Core/TerritoryDeveloperSettings.h"
@@ -713,6 +714,7 @@ void FTerritoryFrameworkEditorModule::RegisterTerritoryAssetTypes()
 	const FText UpgradeMenu = LOCTEXT("TerritoryUpgradeAssetSubMenu", "Upgrades & Progression");
 	const FText CollectionMenu = LOCTEXT("TerritoryCollectibleAssetSubMenu", "Collectibles & Discovery");
 	const FText AchievementMenu = LOCTEXT("TerritoryAchievementAssetSubMenu", "Achievements & Milestones");
+	const FText RelationshipMenu = LOCTEXT("TerritoryRelationshipAssetSubMenu", "NPC Relationships");
 	Register(UTerritoryCinematicLightRigProfile::StaticClass(),
 		LOCTEXT("TerritoryLightRigProfileAsset", "Territory Cinematic Light Rig Profile"),
 		LOCTEXT("TerritoryLightRigProfileDescription", "Optional character lights for Narrative shots and cutscenes, with a project control panel for authoring the look."),
@@ -871,6 +873,20 @@ void FTerritoryFrameworkEditorModule::RegisterTerritoryAssetTypes()
 			"The campaign's milestone list: which authored achievements the Dossier counts, so \"12 of 30\" is a real number rather than whatever happens to be unlocked."),
 		AchievementMenu,
 		FColor(196, 158, 84));
+	Register(
+		UTerritorySubjectDefinition::StaticClass(),
+		LOCTEXT("TerritorySubjectAsset", "Territory Subject"),
+		LOCTEXT("TerritorySubjectDescription",
+			"One person the campaign remembers: the stable id the dialogue choices write, plus the name, role and portrait a page shows for them."),
+		RelationshipMenu,
+		FColor(206, 148, 108));
+	Register(
+		UTerritorySubjectRegistry::StaticClass(),
+		LOCTEXT("TerritorySubjectRegistryAsset", "Territory Subject Registry"),
+		LOCTEXT("TerritorySubjectRegistryDescription",
+			"The campaign's list of known people, so the Dossier prints \"Captain Riaz\" instead of an id. Authoring a registry is optional: without one, ids are shown."),
+		RelationshipMenu,
+		FColor(186, 132, 96));
 }
 
 void FTerritoryFrameworkEditorModule::UnregisterTerritoryAssetTypes()

@@ -2,7 +2,11 @@
 
 #include "UI/TerritoryRelationshipLibrary.h"
 
+#define LOCTEXT_NAMESPACE "TerritoryRelationshipLibrary"
+
+#include "Core/TerritoryDeveloperSettings.h"
 #include "Core/TerritoryEvidenceTypes.h"
+#include "Core/TerritorySubjectDefinition.h"
 #include "Engine/World.h"
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
@@ -166,8 +170,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 		{
 			FTerritoryRelationshipSubjectView Row;
 			Row.SubjectId = Record.SubjectId;
-			Row.SubjectName = FText::FromString(
-				Record.SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+			Row.SubjectName = UTerritoryRelationshipLibrary::ResolveSubjectName(WorldContextObject, Record.SubjectId);
 			Row.LastFactTag = Record.EvidenceTag;
 			Row.LastFactText = TerritoryRelationshipPrivate::DescribeFact(Record);
 			Row.LastFactGameTimeSeconds = Record.GameTimeSeconds;
@@ -210,8 +213,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 			{
 				FTerritoryRelationshipSubjectView NewRow;
 				NewRow.SubjectId = Entry.SubjectId;
-				NewRow.SubjectName = FText::FromString(
-					Entry.SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+				NewRow.SubjectName = UTerritoryRelationshipLibrary::ResolveSubjectName(WorldContextObject, Entry.SubjectId);
 
 				RowIndex = Rows.Add(NewRow);
 				RowIndices.Add(Entry.SubjectId, RowIndex);
@@ -292,3 +294,46 @@ FText UTerritoryRelationshipLibrary::GetTagDisplayText(FGameplayTag Tag)
 
 	return FText::FromString(TagName);
 }
+
+FText UTerritoryRelationshipLibrary::GetSubjectNameText(const UTerritorySubjectRegistry* Registry, const FGuid& SubjectId)
+{
+	if (!SubjectId.IsValid())
+	{
+		return LOCTEXT("SubjectNone", "No subject");
+	}
+
+	if (Registry)
+	{
+		if (const UTerritorySubjectDefinition* Subject = Registry->FindSubject(SubjectId))
+		{
+			if (!Subject->DisplayName.IsEmpty())
+			{
+				return Subject->DisplayName;
+			}
+		}
+	}
+
+	// No authored name: print the short id, which is what the page did before a registry
+	// existed. A row must always be labellable, so this never returns an empty text.
+	return FText::FromString(SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
+}
+
+UTerritorySubjectRegistry* UTerritoryRelationshipLibrary::GetSubjectRegistry(const UObject* WorldContextObject)
+{
+	// The registry is authored content, not world state, so it comes from the project's
+	// developer settings the same way the other authored references do.
+	const UTerritoryDeveloperSettings* Settings = GetDefault<UTerritoryDeveloperSettings>();
+	if (!Settings || Settings->SubjectRegistry.IsNull())
+	{
+		return nullptr;
+	}
+
+	return Settings->SubjectRegistry.LoadSynchronous();
+}
+
+FText UTerritoryRelationshipLibrary::ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId)
+{
+	return GetSubjectNameText(GetSubjectRegistry(WorldContextObject), SubjectId);
+}
+
+#undef LOCTEXT_NAMESPACE

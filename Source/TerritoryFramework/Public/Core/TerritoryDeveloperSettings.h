@@ -16,6 +16,7 @@ class AMassVehicleSpawner;
 class UMassEntityConfigAsset;
 class UTerritoryCollectibleSet;
 class UTerritoryAchievementSet;
+class UTerritorySubjectRegistry;
 
 /**
  * Player-facing Territory notification policy.
@@ -388,6 +389,16 @@ public:
 	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category="Territory|UI|Achievements",
 		meta=(DisplayName="Achievement Set"))
 	TSoftObjectPtr<UTerritoryAchievementSet> AchievementSet;
+
+	/**
+	 * The campaign's authored people. Easy example: list "Captain Riaz" with the id the
+	 * dialogue choices already write, and the Dossier's relationships page shows that
+	 * name instead of an id. Leave it empty and ids are shown, which is honest but
+	 * harder to read.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category = "Territory|UI|Relationships",
+		meta = (DisplayName = "Subject Registry"))
+	TSoftObjectPtr<UTerritorySubjectRegistry> SubjectRegistry;
 
 	/**
 	 * Multiplies Territory text sizes after the Narrative CommonUI style is applied.
