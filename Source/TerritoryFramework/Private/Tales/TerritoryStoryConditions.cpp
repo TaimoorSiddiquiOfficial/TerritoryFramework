@@ -1,6 +1,7 @@
 #include "Tales/TerritoryStoryConditions.h"
 
 #include "Core/TerritoryHierarchy.h"
+#include "Core/TerritorySubjectDefinition.h"
 #include "Core/TerritoryBlueprintLibrary.h"
 #include "Core/TerritoryVolume.h"
 #include "Core/TerritoryWorldState.h"
@@ -567,6 +568,24 @@ FString UTerritoryResourceCondition::GetGraphDisplayText_Implementation()
 		FMath::Max(0, Quantity));
 }
 
+FGuid UTerritoryRelationshipCondition::ResolveSubjectId() const
+{
+	// Mirrors the choice event: the authored subject asset is the designer-facing picker and wins,
+	// while a hand-typed id keeps working for a character without a subject asset.
+	if (!Subject.IsNull())
+	{
+		if (const UTerritorySubjectDefinition* Definition = Subject.LoadSynchronous())
+		{
+			if (Definition->SubjectId.IsValid())
+			{
+				return Definition->SubjectId;
+			}
+		}
+	}
+
+	return SubjectId;
+}
+
 bool UTerritoryRelationshipCondition::CheckConditionInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent)
 {
 	UWorld* World = TerritoryTales::ResolveWorld(this, Target, Controller, NarrativeComponent);
@@ -593,12 +612,13 @@ bool UTerritoryRelationshipCondition::CheckConditionInContext(APawn* Target, APl
 			return false;
 		}
 
-		if (!SubjectId.IsValid())
+		const FGuid CharacterId = ResolveSubjectId();
+		if (!CharacterId.IsValid())
 		{
 			return false;
 		}
 
-		ActualValue = Relationships->GetStanding(SubjectId);
+		ActualValue = Relationships->GetStanding(CharacterId);
 	}
 	else
 	{
@@ -624,9 +644,10 @@ FString UTerritoryRelationshipCondition::GetGraphDisplayText_Implementation()
 		*EnumDisplayName(StaticEnum<ETerritoryIntegerComparison>(), static_cast<int64>(Comparison), TEXT("Compare")),
 		Value);
 
-	const FString Subject = Query == ETerritoryRelationshipQuery::Standing
-		? FString::Printf(TEXT("standing with %s"), SubjectId.IsValid() ? *SubjectId.ToString(EGuidFormats::Short) : TEXT("(no character)"))
+	const FGuid CharacterId = ResolveSubjectId();
+	const FString SubjectText = Query == ETerritoryRelationshipQuery::Standing
+		? FString::Printf(TEXT("standing with %s"), CharacterId.IsValid() ? *CharacterId.ToString(EGuidFormats::Short) : TEXT("(no character)"))
 		: FString::Printf(TEXT("reputation of %s"), FactionTag.IsValid() ? *FactionTag.ToString() : TEXT("(no faction)"));
 
-	return FString::Printf(TEXT("Relationship: %s %s%s"), *Subject, bNot ? TEXT("not ") : TEXT(""), *Compared);
+	return FString::Printf(TEXT("Relationship: %s %s%s"), *SubjectText, bNot ? TEXT("not ") : TEXT(""), *Compared);
 }

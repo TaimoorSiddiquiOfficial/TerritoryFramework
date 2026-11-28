@@ -6,6 +6,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Core/TerritorySubjectDefinition.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
@@ -399,6 +400,87 @@ bool FTerritoryRelationshipContextIdTest::RunTest(const FString& Parameters)
 		Event->ResolveContextId(42) != Event->ResolveContextId(43));
 	TestTrue(TEXT("Unlike the once-per-campaign choice, the clock matters"),
 		Event->ResolveContextId(42) != Once);
+
+	return true;
+}
+
+/**
+ * The designer-facing picker: naming a subject asset instead of pasting a GUID. The asset wins over
+ * a typed id (so a stale paste cannot split the choice from the condition that reads it), and the
+ * choice's context key follows the resolved character so already-recorded choices stay recorded.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryRelationshipSubjectAssetTest,
+	"TerritoryFramework.Relationships.Narrative.SubjectAssetPicksTheCharacter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryRelationshipSubjectAssetTest::RunTest(const FString& Parameters)
+{
+	FWorldContext Context;
+	UWorld* World = TerritoryRelationshipTests::CreateStartedWorld(Context, false);
+	if (!World)
+	{
+		AddError(TEXT("The fixture world could not be created"));
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipTests::GetRelationships(World);
+	if (!Relationships)
+	{
+		AddError(TEXT("The fixture world is missing the relationship authority"));
+		return false;
+	}
+
+	AActor* Anchor = World->SpawnActor<AActor>();
+	if (!Anchor)
+	{
+		AddError(TEXT("The fixture could not spawn an anchor actor"));
+		return false;
+	}
+
+	UTerritorySubjectDefinition* Definition = NewObject<UTerritorySubjectDefinition>(Anchor);
+	Definition->SubjectId = TerritoryRelationshipTests::MakeSubject(TEXT("AuthoredCaptain"));
+	Definition->DisplayName = FText::FromString(TEXT("Captain Riaz"));
+
+	const FGuid UnrelatedId = TerritoryRelationshipTests::MakeSubject(TEXT("SomeoneElse"));
+
+	UTerritoryRelationshipChoiceEvent* Event = NewObject<UTerritoryRelationshipChoiceEvent>(Anchor);
+	Event->Subject = Definition;
+	Event->StandingDelta = 12;
+	Event->Reason = FText::FromString(TEXT("Backed the captain in the market"));
+
+	TestEqual(TEXT("The event resolves the character from the authored subject asset"),
+		Event->ResolveSubjectId(), Definition->SubjectId);
+
+	Event->ExecuteEventInContext(nullptr, nullptr, nullptr);
+	TestEqual(TEXT("The choice moved the asset's character"),
+		Relationships->GetStanding(Definition->SubjectId), 12);
+	TestEqual(TEXT("Nothing was recorded against the empty typed id"),
+		Relationships->GetStanding(FGuid()), 0);
+
+	Event->SubjectId = UnrelatedId;
+	TestEqual(TEXT("The authored subject wins over a hand-typed id"),
+		Event->ResolveSubjectId(), Definition->SubjectId);
+	TestEqual(TEXT("The context key follows the resolved character"),
+		Event->ResolveContextId(7),
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(FString::Printf(TEXT("%s|%s|%d"),
+			*Event->GetPathName(), *Definition->SubjectId.ToString(EGuidFormats::Digits), 7)));
+
+	UTerritoryRelationshipCondition* Condition = NewObject<UTerritoryRelationshipCondition>(Anchor);
+	Condition->Query = ETerritoryRelationshipQuery::Standing;
+	Condition->Subject = Definition;
+	Condition->Comparison = ETerritoryIntegerComparison::AtLeast;
+	Condition->Value = 10;
+	TestTrue(TEXT("The condition passes on the standing the choice moved"),
+		Condition->CheckConditionInContext(nullptr, nullptr, nullptr));
+
+	UTerritoryRelationshipCondition* Stranger = NewObject<UTerritoryRelationshipCondition>(Anchor);
+	Stranger->Query = ETerritoryRelationshipQuery::Standing;
+	Stranger->SubjectId = UnrelatedId;
+	Stranger->Comparison = ETerritoryIntegerComparison::AtLeast;
+	Stranger->Value = 10;
+	TestFalse(TEXT("A condition for a character with no standing does not pass"),
+		Stranger->CheckConditionInContext(nullptr, nullptr, nullptr));
 
 	return true;
 }

@@ -7,6 +7,7 @@
 #include "Core/TerritoryVolume.h"
 #include "Core/TerritoryMutationTypes.h"
 #include "Core/TerritoryDeveloperSettings.h"
+#include "Core/TerritorySubjectDefinition.h"
 #include "Core/TerritoryBlueprintLibrary.h"
 #include "LevelSequence.h"
 #include "Tales/TalesComponent.h"
@@ -740,14 +741,52 @@ UTerritoryRelationshipChoiceEvent::UTerritoryRelationshipChoiceEvent()
 	bRefireOnLoad = false;
 }
 
+FGuid UTerritoryRelationshipChoiceEvent::ResolveSubjectId() const
+{
+	// The authored subject asset is the designer-facing picker, so it wins. An id typed by hand is
+	// still honoured for a character that has no subject asset yet.
+	if (!Subject.IsNull())
+	{
+		if (const UTerritorySubjectDefinition* Definition = Subject.LoadSynchronous())
+		{
+			if (Definition->SubjectId.IsValid())
+			{
+				if (SubjectId.IsValid() && SubjectId != Definition->SubjectId)
+				{
+					UE_LOG(LogTerritory, Warning,
+						TEXT("[RelationshipChoice] '%s' names both a subject asset (%s) and a different Character Id (%s); the asset wins."),
+						*GetName(), *Definition->SubjectId.ToString(EGuidFormats::Short),
+						*SubjectId.ToString(EGuidFormats::Short));
+				}
+				return Definition->SubjectId;
+			}
+
+			UE_LOG(LogTerritory, Warning,
+				TEXT("[RelationshipChoice] '%s' names subject asset '%s' which has no id, so the typed Character Id is used."),
+				*GetName(), *Definition->GetName());
+		}
+		else
+		{
+			UE_LOG(LogTerritory, Warning,
+				TEXT("[RelationshipChoice] '%s' could not load its subject asset, so the typed Character Id is used."),
+				*GetName());
+		}
+	}
+
+	return SubjectId;
+}
+
 FGuid UTerritoryRelationshipChoiceEvent::ResolveContextId(int32 CampaignTimeSeconds) const
 {
 	// A once-per-campaign choice ignores the clock: the same authored node is the same
 	// choice forever. A repeatable choice includes it, so a re-fire at the same campaign
 	// moment (a save restore) stays idempotent while a later conversation counts again.
+	// The key uses the resolved character, so switching to a subject asset does not silently
+	// turn every already-recorded choice into a new one.
+	const FString SubjectKey = ResolveSubjectId().ToString(EGuidFormats::Digits);
 	const FString Key = bOncePerCampaign
-		? FString::Printf(TEXT("%s|%s"), *GetPathName(), *SubjectId.ToString(EGuidFormats::Digits))
-		: FString::Printf(TEXT("%s|%s|%d"), *GetPathName(), *SubjectId.ToString(EGuidFormats::Digits), CampaignTimeSeconds);
+		? FString::Printf(TEXT("%s|%s"), *GetPathName(), *SubjectKey)
+		: FString::Printf(TEXT("%s|%s|%d"), *GetPathName(), *SubjectKey, CampaignTimeSeconds);
 
 	return UTerritoryRelationshipSubsystem::MakeStandingContextId(Key);
 }
@@ -783,8 +822,9 @@ void UTerritoryRelationshipChoiceEvent::ExecuteEventInContext(APawn* Target, APl
 		UTerritoryEvidenceLedgerSubsystem::ResolveCampaignGameTime(this)));
 
 	const FGuid ContextId = ResolveContextId(CampaignTimeSeconds);
+	const FGuid CharacterId = ResolveSubjectId();
 	const FTerritoryStandingMutationResult Result = Relationships->ApplyRelationshipChoice(
-		SubjectId, StandingDelta, FactionTag, FactionReputationDelta, ContextId, Reason);
+		CharacterId, StandingDelta, FactionTag, FactionReputationDelta, ContextId, Reason);
 
 	if (!Result.bSuccess)
 	{
@@ -795,15 +835,16 @@ void UTerritoryRelationshipChoiceEvent::ExecuteEventInContext(APawn* Target, APl
 
 	UE_LOG(LogTerritory, Log,
 		TEXT("[RelationshipChoice] '%s' recorded %s at %d (context %s%s)."),
-		*GetName(), *SubjectId.ToString(EGuidFormats::Short), Result.Entry.Standing,
+		*GetName(), *CharacterId.ToString(EGuidFormats::Short), Result.Entry.Standing,
 		*ContextId.ToString(EGuidFormats::Short),
 		Result.bAlreadyApplied ? TEXT(", already applied") : TEXT(""));
 }
 
 FString UTerritoryRelationshipChoiceEvent::GetGraphDisplayText_Implementation()
 {
+	const FGuid CharacterId = ResolveSubjectId();
 	return FString::Printf(TEXT("Relationship: %s %s%d standing (%s)"),
-		SubjectId.IsValid() ? *SubjectId.ToString(EGuidFormats::Short) : TEXT("(no character)"),
+		CharacterId.IsValid() ? *CharacterId.ToString(EGuidFormats::Short) : TEXT("(no character)"),
 		StandingDelta >= 0 ? TEXT("+") : TEXT(""),
 		StandingDelta,
 		FactionTag.IsValid()

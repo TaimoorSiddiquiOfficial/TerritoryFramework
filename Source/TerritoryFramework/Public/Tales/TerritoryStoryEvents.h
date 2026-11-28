@@ -12,6 +12,7 @@
 class ANarrativePlayerState;
 class ULevelSequence;
 class UTerritoryCinematicLightRigProfile;
+class UTerritorySubjectDefinition;
 
 /**
  * Changes the exact Narrative quest player's saved faction membership.
@@ -477,10 +478,20 @@ class TERRITORYFRAMEWORK_API UTerritoryRelationshipChoiceEvent : public UTerrito
 public:
 	UTerritoryRelationshipChoiceEvent();
 
+	/**
+	 * The character this choice concerns, picked as an authored subject asset. This is the
+	 * designer-facing way to choose a person: the asset already carries the stable id the ledger
+	 * and the standing authority write against. When set it wins over Character Id below.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(DisplayName="Character",
+			ToolTip="Pick the subject asset from the NPC Relationships folder instead of pasting a GUID. When set, its id is the character this choice moves."))
+	TSoftObjectPtr<UTerritorySubjectDefinition> Subject;
+
 	/** Stable id of the character whose standing the choice moves. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
 		meta=(DisplayName="Character Id",
-			ToolTip="The character's stable GUID, the same identity the evidence ledger records against. The NPC's authored id lives on its character definition."))
+			ToolTip="The character's stable GUID, the same identity the evidence ledger records against. The NPC's authored id lives on its character definition. Used only when Character above is empty."))
 	FGuid SubjectId;
 
 	/** How much standing moves. Negative values are a loss of standing. */
@@ -519,6 +530,12 @@ public:
 
 	/** Deterministic context id for this occurrence of the event. */
 	FGuid ResolveContextId(int32 CampaignTimeSeconds) const;
+
+	/**
+	 * The character this choice actually moves: the authored subject's id when a subject asset is
+	 * set, otherwise the raw Character Id.
+	 */
+	FGuid ResolveSubjectId() const;
 
 	virtual void ExecuteEventInContext(APawn* Target, APlayerController* Controller, class UTalesComponent* NarrativeComponent) override;
 	virtual FString GetGraphDisplayText_Implementation() override;

@@ -14,6 +14,7 @@
 
 class UNarrativeItem;
 class UQuest;
+class UTerritorySubjectDefinition;
 
 UENUM(BlueprintType)
 enum class ETerritoryWaitTimeSource : uint8
@@ -541,11 +542,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition")
 	ETerritoryRelationshipQuery Query = ETerritoryRelationshipQuery::Standing;
 
+	/**
+	 * The character whose standing is read, picked as an authored subject asset. This is the
+	 * designer-facing way to choose a person; when set it wins over Character Id below.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
+		meta=(EditCondition="Query == ETerritoryRelationshipQuery::Standing", EditConditionHides,
+			DisplayName="Character",
+			ToolTip="Pick the subject asset from the NPC Relationships folder instead of pasting a GUID. When set, its id is the character this condition reads."))
+	TSoftObjectPtr<UTerritorySubjectDefinition> Subject;
+
 	/** The character whose standing is read. Only used by the Standing query. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
 		meta=(EditCondition="Query == ETerritoryRelationshipQuery::Standing", EditConditionHides,
 			DisplayName="Character Id",
-			ToolTip="The same stable GUID the relationship choice event and the evidence ledger use for this character."))
+			ToolTip="The same stable GUID the relationship choice event and the evidence ledger use for this character. Used only when Character above is empty."))
 	FGuid SubjectId;
 
 	/** The faction whose reputation is read. Only used by the FactionReputation query. */
@@ -563,6 +574,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Condition",
 		meta=(ToolTip="Example: At Least 20 standing unlocks the trusted-only line."))
 	int32 Value = 0;
+
+	/**
+	 * The character this condition actually reads: the authored subject's id when a subject asset
+	 * is set, otherwise the raw Character Id.
+	 */
+	FGuid ResolveSubjectId() const;
 
 protected:
 public:
