@@ -8,6 +8,7 @@
 #include "Core/TerritoryEvidenceTypes.h"
 #include "Core/TerritoryCollectibleTypes.h"
 #include "Core/TerritoryAchievementTypes.h"
+#include "Core/TerritoryStandingTypes.h"
 #include "Combat/TerritoryCounterAttackTypes.h"
 #include "Subsystems/TerritoryEconomySubsystem.h"
 #include "Core/TerritoryTransactionSnapshot.h"
@@ -416,6 +417,28 @@ public:
 		meta=(DisplayName="Is Achievement Read Model Ready"))
 	bool IsAchievementReadModelReady() const;
 
+	// ─── Relationship Standing API (server-authoritative) ───
+
+	/**
+	 * Projection writer used by the relationship authority. Blueprint must move
+	 * standing through UTerritoryRelationshipSubsystem; this only publishes the
+	 * read model so a client can read the campaign's remembered choices.
+	 */
+	void PublishRelationshipStandings();
+
+	/** Return the standing change window this world has published or received. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	TArray<FTerritoryStandingChange> GetRelationshipStandings() const;
+
+	/**
+	 * False on a client until the change window has actually been received. An
+	 * empty array means "no choice remembered yet" and "not replicated yet" at
+	 * the same time, so consumers must treat a false result as unknown.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta=(DisplayName="Is Relationship Read Model Ready"))
+	bool IsRelationshipReadModelReady() const;
+
 	// ─── Capture Summary API (server-authoritative) ───
 
 	/**
@@ -725,6 +748,18 @@ protected:
 	UPROPERTY(Replicated)
 	bool bAchievementUnlocksPublished = false;
 
+	/** Remembered relationship choices; the server publishes them, clients read them. */
+	UPROPERTY(ReplicatedUsing=OnRep_RelationshipStandingState)
+	TArray<FTerritoryStandingChange> ReplicatedStandingChanges;
+
+	/**
+	 * Server signal that the standing window has been published. Declared after the
+	 * rows on purpose, for the same RepIndex reason documented above: a readiness
+	 * flag that arrives before its array would report readiness for data in flight.
+	 */
+	UPROPERTY(Replicated)
+	bool bRelationshipStandingsPublished = false;
+
 	// ─── Save Data (mirrors replicated state) ───
 
 	UPROPERTY(SaveGame)
@@ -801,6 +836,14 @@ protected:
 	UPROPERTY(SaveGame)
 	TArray<FTerritoryAchievementUnlock> SavedAchievementUnlocks;
 
+	/**
+	 * Standing changes as of the last save boundary. The relationship authority owns
+	 * the window; this mirror exists so a loaded campaign keeps the choices its
+	 * characters remember.
+	 */
+	UPROPERTY(SaveGame)
+	TArray<FTerritoryStandingChange> SavedStandingChanges;
+
 	/** Stable editor-authored identity for the world's Narrative persistence and replicated Territory snapshot actor. */
 	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadOnly, Category = "Territory|Identity",
 		meta = (DisplayName = "World State GUID (auto-generated)"))
@@ -830,6 +873,8 @@ private:
 	friend class FTFCollectiblePersistence;
 	friend class FTFAchievementProjection;
 	friend class FTFAchievementPersistence;
+	friend class FTFStandingProjection;
+	friend class FTFStandingPersistence;
 #endif
 	/** Authored topology only; political state remains in Volumes and derived snapshots. */
 	UPROPERTY(Transient)
@@ -910,6 +955,16 @@ private:
 
 	UFUNCTION()
 	void OnAchievementUnlockedLive(const FTerritoryAchievementUnlock& Unlock);
+
+	/** Push the replicated standing window into the local relationship authority. */
+	void SyncRelationshipStandingsFromReplicatedState();
+
+	/** Hydrate the client-side relationship read model after the snapshot replicates. */
+	UFUNCTION()
+	void OnRep_RelationshipStandingState();
+
+	UFUNCTION()
+	void OnStandingChangedLive(const FTerritoryStandingChange& Change);
 
 	/** Hydrate the client-side economy query model after authoritative snapshots replicate. */
 	UFUNCTION()

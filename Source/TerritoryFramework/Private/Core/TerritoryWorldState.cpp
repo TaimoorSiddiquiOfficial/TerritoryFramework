@@ -16,6 +16,7 @@
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
 #include "Subsystems/TerritoryAchievementSubsystem.h"
+#include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "SaveSystemStatics.h"
 #include "Subsystems/NarrativeSaveSubsystem.h"
 #include "Engine/Level.h"
@@ -224,6 +225,11 @@ void ATerritoryWorldState::BeginPlay()
 		// replicate none of them and a late join would read the page as "nothing yet".
 		PublishAchievementUnlocks();
 
+		// Remembered relationship choices seed the same way: the authority restores its
+		// change window silently, so without this a session that opens with standing
+		// already moved would replicate none of it and a client page would read blank.
+		PublishRelationshipStandings();
+
 		// Actor BeginPlay order is not guaranteed. Seed summaries for Territory actors
 		// that registered before this WorldState; territories that start later publish
 		// their own summary from ATerritoryVolume::BeginPlay.
@@ -277,6 +283,8 @@ void ATerritoryWorldState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(ATerritoryWorldState, bCollectibleFindingsPublished);
 	DOREPLIFETIME(ATerritoryWorldState, ReplicatedAchievementUnlocks);
 	DOREPLIFETIME(ATerritoryWorldState, bAchievementUnlocksPublished);
+	DOREPLIFETIME(ATerritoryWorldState, ReplicatedStandingChanges);
+	DOREPLIFETIME(ATerritoryWorldState, bRelationshipStandingsPublished);
 }
 
 #if WITH_EDITOR
@@ -1395,6 +1403,7 @@ void ATerritoryWorldState::ExportPersistentState()
 		PublishEvidenceLedger();
 		PublishCollectibleFindings();
 		PublishAchievementUnlocks();
+		PublishRelationshipStandings();
 
 		if (UTerritoryUpgradeSubsystem* Upgrades = World->GetSubsystem<UTerritoryUpgradeSubsystem>())
 		{
@@ -1458,6 +1467,7 @@ void ATerritoryWorldState::ImportPersistentState()
 	ReplicatedEvidence = SavedEvidence;
 	ReplicatedCollectibleFindings = SavedCollectibleFindings;
 	ReplicatedAchievementUnlocks = SavedAchievementUnlocks;
+	ReplicatedStandingChanges = SavedStandingChanges;
 	// Scheduler restoration migrates the incoming records, never the old campaign.
 	ApplyDirectoryRetirements(false);
 	ReconcileUnloadedHierarchy();
@@ -1476,6 +1486,7 @@ void ATerritoryWorldState::SyncSubsystemsFromReplicatedState()
 	SyncEvidenceLedgerFromReplicatedState();
 	SyncCollectibleFindingsFromReplicatedState();
 	SyncAchievementUnlocksFromReplicatedState();
+	SyncRelationshipStandingsFromReplicatedState();
 	// P0-03: Capture summary sync removed — TerritoryVolume is sole ownership authority.
 	// ApplyPendingCaptureSummaries and OnTerritoryRegistered removed entirely.
 }
@@ -1914,6 +1925,86 @@ bool ATerritoryWorldState::IsAchievementReadModelReady() const
 	return HasAuthority() || bAchievementUnlocksPublished;
 }
 
+// ─── Relationship standing projection ───
+
+void ATerritoryWorldState::PublishRelationshipStandings()
+{
+	if (!HasAuthority()) return;
+
+	UWorld* World = GetWorld();
+	if (!World) return;
+	UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>();
+	if (!Relationships || !Relationships->IsRelationshipLedgerReady()) return;
+
+	ReplicatedStandingChanges = Relationships->GetPersistentState();
+
+	// Keep the save mirror in step with the published window, for the same reason as the
+	// other projections: ExportPersistentState is the save boundary and this function is
+	// the only writer of the replicated rows, so the two arrays cannot drift apart.
+	SavedStandingChanges = ReplicatedStandingChanges;
+
+	// Server-set only, and declared after the rows array, so a client applies the window
+	// before it can believe the read model is complete.
+	bRelationshipStandingsPublished = true;
+
+	// The live handler pushes each change as it commits; this seeds the window a session
+	// opens with, which no live delegate ever fires for.
+	ForceNetUpdate();
+}
+
+void ATerritoryWorldState::SyncRelationshipStandingsFromReplicatedState()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>();
+	if (!Relationships) return;
+
+	// On the authority this restores state after a save import; on a client it hydrates the
+	// replica, which is what turns an empty standing read into a real answer.
+	Relationships->RestorePersistentState(ReplicatedStandingChanges);
+}
+
+void ATerritoryWorldState::OnRep_RelationshipStandingState()
+{
+	SyncRelationshipStandingsFromReplicatedState();
+}
+
+void ATerritoryWorldState::OnStandingChangedLive(const FTerritoryStandingChange& Change)
+{
+	if (!HasAuthority()) return;
+
+	UWorld* World = GetWorld();
+	UTerritoryRelationshipSubsystem* Relationships = World
+		? World->GetSubsystem<UTerritoryRelationshipSubsystem>() : nullptr;
+	if (!Relationships) return;
+
+	// The authority owns the window, including its retention rule, so copy its state
+	// instead of appending here and duplicating that rule.
+	ReplicatedStandingChanges = Relationships->GetPersistentState();
+	// SavedStandingChanges is deliberately NOT mirrored here: this class defines the save
+	// mirror as "the state at the last save boundary", which only
+	// PublishRelationshipStandings (BeginPlay and ExportPersistentState) may move.
+	bRelationshipStandingsPublished = true;
+
+	UE_LOG(LogTerritory, Verbose, TEXT("[Relationships] Live standing change for %s recorded; publishing %d row(s)."),
+		*Change.SubjectId.ToString(EGuidFormats::Digits), ReplicatedStandingChanges.Num());
+
+	ForceNetUpdate();
+}
+
+TArray<FTerritoryStandingChange> ATerritoryWorldState::GetRelationshipStandings() const
+{
+	return ReplicatedStandingChanges;
+}
+
+bool ATerritoryWorldState::IsRelationshipReadModelReady() const
+{
+	// Same rule as the other projections: a server is always ready, a client only once
+	// the standing window has actually arrived.
+	return HasAuthority() || bRelationshipStandingsPublished;
+}
+
 void ATerritoryWorldState::SyncCounterAttackSubsystemFromReplicatedState()
 {
 	if (UWorld* World = GetWorld())
@@ -1990,6 +2081,13 @@ void ATerritoryWorldState::SubscribeToLiveUpdates()
 	{
 		Achievements->OnAchievementUnlocked.AddDynamic(this, &ATerritoryWorldState::OnAchievementUnlockedLive);
 	}
+
+	// Remembered choices are the relationship authority's own state, so the world listens
+	// for each change and republishes the window, exactly like the other read models.
+	if (UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>())
+	{
+		Relationships->OnStandingChanged.AddDynamic(this, &ATerritoryWorldState::OnStandingChangedLive);
+	}
 }
 
 void ATerritoryWorldState::UnsubscribeFromLiveUpdates()
@@ -2033,6 +2131,11 @@ void ATerritoryWorldState::UnsubscribeFromLiveUpdates()
 	if (UTerritoryAchievementSubsystem* Achievements = World->GetSubsystem<UTerritoryAchievementSubsystem>())
 	{
 		Achievements->OnAchievementUnlocked.RemoveDynamic(this, &ATerritoryWorldState::OnAchievementUnlockedLive);
+	}
+
+	if (UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>())
+	{
+		Relationships->OnStandingChanged.RemoveDynamic(this, &ATerritoryWorldState::OnStandingChangedLive);
 	}
 }
 
