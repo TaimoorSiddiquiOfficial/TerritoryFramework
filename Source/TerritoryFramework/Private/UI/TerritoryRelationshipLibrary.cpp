@@ -171,6 +171,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 			FTerritoryRelationshipSubjectView Row;
 			Row.SubjectId = Record.SubjectId;
 			Row.SubjectName = UTerritoryRelationshipLibrary::ResolveSubjectName(WorldContextObject, Record.SubjectId);
+			Row.Portrait = UTerritoryRelationshipLibrary::GetSubjectPortrait(WorldContextObject, Record.SubjectId);
 			Row.LastFactTag = Record.EvidenceTag;
 			Row.LastFactText = TerritoryRelationshipPrivate::DescribeFact(Record);
 			Row.LastFactGameTimeSeconds = Record.GameTimeSeconds;
@@ -214,6 +215,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 				FTerritoryRelationshipSubjectView NewRow;
 				NewRow.SubjectId = Entry.SubjectId;
 				NewRow.SubjectName = UTerritoryRelationshipLibrary::ResolveSubjectName(WorldContextObject, Entry.SubjectId);
+				NewRow.Portrait = UTerritoryRelationshipLibrary::GetSubjectPortrait(WorldContextObject, Entry.SubjectId);
 
 				RowIndex = Rows.Add(NewRow);
 				RowIndices.Add(Entry.SubjectId, RowIndex);
@@ -334,6 +336,25 @@ UTerritorySubjectRegistry* UTerritoryRelationshipLibrary::GetSubjectRegistry(con
 FText UTerritoryRelationshipLibrary::ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId)
 {
 	return GetSubjectNameText(GetSubjectRegistry(WorldContextObject), SubjectId);
+}
+
+TSoftObjectPtr<UTexture2D> UTerritoryRelationshipLibrary::GetSubjectPortrait(
+	const UObject* WorldContextObject, const FGuid& SubjectId)
+{
+	if (!SubjectId.IsValid())
+	{
+		// Nothing can be authored for the zero id, and a lookup would be a lie about intent.
+		return TSoftObjectPtr<UTexture2D>();
+	}
+
+	const UTerritorySubjectRegistry* Registry = GetSubjectRegistry(WorldContextObject);
+	if (!Registry)
+	{
+		return TSoftObjectPtr<UTexture2D>();
+	}
+
+	const UTerritorySubjectDefinition* Subject = Registry->FindSubject(SubjectId);
+	return Subject ? Subject->Portrait : TSoftObjectPtr<UTexture2D>();
 }
 
 #undef LOCTEXT_NAMESPACE

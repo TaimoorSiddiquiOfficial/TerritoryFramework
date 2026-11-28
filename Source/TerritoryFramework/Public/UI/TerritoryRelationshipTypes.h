@@ -8,6 +8,8 @@
 
 #include "TerritoryRelationshipTypes.generated.h"
 
+class UTexture2D;
+
 /**
  * One faction row on the Dossier's Relationships page.
  *
@@ -64,6 +66,15 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	/** Readable stand-in: the last territory leaf the subject appeared in, or a hex token. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	FText SubjectName;
+
+	/**
+	 * Portrait authored for this subject on its registry entry.
+	 *
+	 * Nothing is invented when no registry names the subject: the field stays soft and null, and
+	 * a row draws its text alone rather than a placeholder face that would claim an identity.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	TSoftObjectPtr<UTexture2D> Portrait;
 
 	/** How many facts the campaign holds about this subject. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")

@@ -528,6 +528,18 @@ private:
 	UWidget* BuildTwoLineRow(const FText& Label, const FText& Detail, const FLinearColor& Accent);
 
 	/**
+	 * One subject row: the same two lines with the portrait the registry authored in front.
+	 *
+	 * Falls back to the plain two-line row when no portrait is authored, so a subject nobody
+	 * has a picture of draws text alone rather than an empty frame that looks broken.
+	 */
+	UWidget* BuildSubjectRow(const FText& Label, const FText& Detail,
+		const TSoftObjectPtr<UTexture2D>& Portrait, const FLinearColor& Accent);
+
+	/** Pixel size of the square portrait frame, so a column of rows stays aligned. */
+	static constexpr float PortraitSize = 44.f;
+
+	/**
 	 * Optional Lore & Notes page. A note is a collectible the campaign has found that has
 	 * something written on it, so the page has real content the moment a designer authors a
 	 * description, and it reports no separate lore authority of its own.

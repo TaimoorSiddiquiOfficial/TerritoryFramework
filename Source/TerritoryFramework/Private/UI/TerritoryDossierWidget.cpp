@@ -2,7 +2,10 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ListView.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/TileView.h"
 #include "Components/VerticalBox.h"
@@ -1198,7 +1201,7 @@ void UTerritoryDossierWidget::FillRelationshipRows(UVerticalBox* Target, int32 L
 
 		const FText Detail = FText::FromString(FString::Join(Parts, TEXT("  |  ")));
 
-		if (UWidget* Row = BuildTwoLineRow(Subject.SubjectName, Detail,
+		if (UWidget* Row = BuildSubjectRow(Subject.SubjectName, Detail, Subject.Portrait,
 			FLinearColor(0.729f, 0.792f, 0.757f, 1.f)))
 		{
 			Target->AddChildToVerticalBox(Row);
@@ -1366,6 +1369,60 @@ UWidget* UTerritoryDossierWidget::BuildTwoLineRow(const FText& Label, const FTex
 
 	Row->AddChildToVerticalBox(LabelText);
 	Row->AddChildToVerticalBox(DetailText);
+	return Row;
+}
+
+UWidget* UTerritoryDossierWidget::BuildSubjectRow(const FText& Label, const FText& Detail,
+	const TSoftObjectPtr<UTexture2D>& Portrait, const FLinearColor& Accent)
+{
+	UWidget* Lines = BuildTwoLineRow(Label, Detail, Accent);
+	if (!Lines || !WidgetTree || Portrait.IsNull())
+	{
+		// No authored portrait means the row is the plain two-line shape: the page never
+		// invents a face and never leaves an empty frame behind.
+		return Lines;
+	}
+
+	UTexture2D* Texture = Portrait.Get();
+	if (!Texture)
+	{
+		Texture = Portrait.LoadSynchronous();
+	}
+
+	if (!Texture)
+	{
+		return Lines;
+	}
+
+	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	UImage* PortraitImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	if (!Row || !Frame || !PortraitImage)
+	{
+		return Lines;
+	}
+
+	// A fixed frame keeps the column of names aligned no matter which portraits exist.
+	Frame->SetWidthOverride(PortraitSize);
+	Frame->SetHeightOverride(PortraitSize);
+
+	// Draw the whole portrait inside the frame: a brush left at its texture size (256x256 here)
+	// renders as a magnified corner of the face inside a 44 pixel box.
+	PortraitImage->SetBrushFromTexture(Texture, false);
+	PortraitImage->SetBrushSize(FVector2D(PortraitSize, PortraitSize));
+	PortraitImage->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
+
+	Frame->AddChild(PortraitImage);
+	if (UHorizontalBoxSlot* PortraitSlot = Row->AddChildToHorizontalBox(Frame))
+	{
+		PortraitSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+		PortraitSlot->SetVerticalAlignment(VAlign_Top);
+	}
+	if (UHorizontalBoxSlot* LineSlot = Row->AddChildToHorizontalBox(Lines))
+	{
+		LineSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
+
 	return Row;
 }
 

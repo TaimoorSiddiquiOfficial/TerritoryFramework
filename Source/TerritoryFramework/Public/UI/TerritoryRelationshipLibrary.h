@@ -70,4 +70,15 @@ public:
 
 	/** Resolve a subject name through the configured registry, falling back to the short id. */
 	static FText ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId);
+
+	/**
+	 * Soft portrait the registry authors for a subject.
+	 *
+	 * Null when no registry is configured, when the registry does not name this subject, or
+	 * when its entry has no portrait: a row then draws text alone instead of a stand-in face.
+	 * The reference stays soft so opening the Dossier never force-loads every portrait.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Subject Portrait"))
+	static TSoftObjectPtr<UTexture2D> GetSubjectPortrait(const UObject* WorldContextObject, const FGuid& SubjectId);
 };
