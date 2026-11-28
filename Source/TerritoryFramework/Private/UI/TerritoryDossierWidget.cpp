@@ -590,7 +590,16 @@ void UTerritoryDossierWidget::RefreshDossier()
 	// Each page refreshes on its own so a WBP that only authors one of them still works.
 	const TArray<FTerritoryDossierRecordView> Records = GetHistoryRecords();
 
-	if (HistoryEntries)
+	if (HistoryList)
+	{
+		// The virtualised list wins when it exists: filling both would list every fact twice.
+		// The VerticalBox below stays the fallback for a WBP that authors plain rows instead,
+		// and preferring it starved the ListView whenever a WBP authored both - which is
+		// exactly the shape the authored shell ships, so the history page rendered empty.
+		FillHistoryList(Records);
+	}
+
+	else if (HistoryEntries)
 	{
 		HistoryEntries->ClearChildren();
 
@@ -612,13 +621,6 @@ void UTerritoryDossierWidget::RefreshDossier()
 				HistoryEntries->AddChildToVerticalBox(Row);
 			}
 		}
-	}
-
-	else if (HistoryList)
-	{
-		// The virtualised list wins when it exists: filling both would list every fact twice. The
-		// VerticalBox stays the fallback for a WBP that authors plain rows instead of a ListView.
-		FillHistoryList(Records);
 	}
 
 	if (HistoryEmptyText)

@@ -6,6 +6,7 @@
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameplayTagsManager.h"
 
 namespace
 {
@@ -17,6 +18,37 @@ namespace
 	bool CanMutateCollectibles(const UWorld* World)
 	{
 		return World && World->GetNetMode() != NM_Client;
+	}
+
+	FGameplayTag EnsureCollectibleTagRegistered(const FGameplayTag& Tag)
+	{
+		if (!Tag.IsValid())
+		{
+			return Tag;
+		}
+
+		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+		const FName TagName = Tag.GetTagName();
+		if (Manager.RequestGameplayTag(TagName, /*ErrorIfNotFound=*/false).IsValid())
+		{
+			return Tag;
+		}
+
+		return Manager.AddNativeGameplayTag(TagName, TEXT("Authored territory collectible tag."));
+	}
+
+	/**
+	 * A collectible's identity tag is authored on its definition asset, so nothing
+	 * guarantees it exists in the project's tag list. An unregistered tag has no parent
+	 * chain, which makes MatchesTag(Territory.Collectible) fail and every pickup come
+	 * back as "wrong tag family". Registering authored tags while the set is resolved
+	 * keeps the data asset self-sufficient: server and client resolve the same authored
+	 * set, so both machines agree on the same tag tree.
+	 */
+	void EnsureCollectibleTagsRegistered(const UTerritoryCollectibleDefinition& Definition)
+	{
+		EnsureCollectibleTagRegistered(Definition.CollectibleTag);
+		EnsureCollectibleTagRegistered(Definition.CategoryTag);
 	}
 }
 
@@ -78,6 +110,17 @@ const UTerritoryCollectibleSet* UTerritoryCollectibleSubsystem::ResolveCollectib
 			// Authored content, resolved once: the Dossier's denominator must not change
 			// while the player is looking at the screen.
 			CachedCollectibleSet = Settings->CollectibleSet.LoadSynchronous();
+
+			if (const UTerritoryCollectibleSet* Set = CachedCollectibleSet.Get())
+			{
+				for (const TSoftObjectPtr<UTerritoryCollectibleDefinition>& Entry : Set->Collectibles)
+				{
+					if (const UTerritoryCollectibleDefinition* Definition = Entry.LoadSynchronous())
+					{
+						EnsureCollectibleTagsRegistered(*Definition);
+					}
+				}
+			}
 		}
 	}
 
@@ -122,7 +165,13 @@ FTerritoryCollectibleMutationResult UTerritoryCollectibleSubsystem::RecordCollec
 		return Result;
 	}
 
-	if (!Finding.CollectibleTag.IsValid())
+	// A tag authored on a pickup or a definition is not guaranteed to be in the project's
+	// tag list yet. Registering it here means the first pickup of a brand-new collectible
+	// does not fail as "missing tag" just because nothing had resolved the set first.
+	FTerritoryCollectibleFinding Candidate = Finding;
+	Candidate.CollectibleTag = EnsureCollectibleTagRegistered(Candidate.CollectibleTag);
+
+	if (!Candidate.CollectibleTag.IsValid())
 	{
 		Result.FailureReason = NSLOCTEXT("TerritoryCollectibles", "MissingTag",
 			"A collectible finding requires a Territory.Collectible.* tag.");
@@ -130,7 +179,7 @@ FTerritoryCollectibleMutationResult UTerritoryCollectibleSubsystem::RecordCollec
 	}
 
 	const FGameplayTag CollectibleRoot = TerritoryCollectibleTags::Collectible.GetTag();
-	if (!CollectibleRoot.IsValid() || !Finding.CollectibleTag.MatchesTag(CollectibleRoot))
+	if (!CollectibleRoot.IsValid() || !Candidate.CollectibleTag.MatchesTag(CollectibleRoot))
 	{
 		Result.FailureReason = NSLOCTEXT("TerritoryCollectibles", "WrongTagFamily",
 			"The collectible tag must belong to the Territory.Collectible.* family.");
@@ -140,7 +189,7 @@ FTerritoryCollectibleMutationResult UTerritoryCollectibleSubsystem::RecordCollec
 	// A collectible is found once per campaign. The tag is the identity: recording the
 	// same one twice would inflate the Dossier's counters, so a repeat is reported as
 	// already collected instead of as a failure, and producers can retry safely.
-	const int32 ExistingIndex = FindExistingFindingIndex(Finding);
+	const int32 ExistingIndex = FindExistingFindingIndex(Candidate);
 	if (ExistingIndex != INDEX_NONE)
 	{
 		Result.bAlreadyCollected = true;
@@ -150,7 +199,7 @@ FTerritoryCollectibleMutationResult UTerritoryCollectibleSubsystem::RecordCollec
 		return Result;
 	}
 
-	FTerritoryCollectibleFinding Committed = Finding;
+	FTerritoryCollectibleFinding Committed = Candidate;
 	if (Committed.GameTimeSeconds <= 0.0)
 	{
 		Committed.GameTimeSeconds = GetCampaignGameTime();
