@@ -486,11 +486,13 @@ private:
 	float LastDashboardWidth = -1.f;
 
 	/**
-	 * Screen width below which the dashboard shows the timeline alone. The three-column
-	 * dashboard needs the design's own width: measured at 1351 px the columns still collided,
-	 * so the compact single-column timeline takes over below this.
+	 * Screen width below which the dashboard shows the timeline alone. The previews are the
+	 * point of the screen, so the bar is deliberately low: the timeline row wraps its text and
+	 * the three columns stay legible well below a 720p window, and hiding the panels is a worse
+	 * answer than a cramped timeline. Measured in the same pixels the viewport and the painted
+	 * widget report, taking whichever is larger so the decision cannot feed on itself.
 	 */
-	static constexpr float DashboardPreviewMinimumWidth = 1600.f;
+	static constexpr float DashboardPreviewMinimumWidth = 640.f;
 
 	/** Sidebar width on a wide screen, and the narrower one the compact layout uses. */
 	static constexpr float SidebarWidth = 320.f;

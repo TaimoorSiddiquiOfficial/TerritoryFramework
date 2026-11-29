@@ -19,6 +19,7 @@
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryUITheme.h"
+#include "Engine/GameViewportClient.h"
 #include "UI/TerritoryDossierEntryObject.h"
 #include "UI/TerritoryDossierRowWidget.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
@@ -105,8 +106,22 @@ void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
 	// and back on every open. The width is read in screen pixels, not local units: a small
 	// window still reports the design's local size after DPI scaling, and the previews have to
 	// answer to the space the player actually sees.
-	const FGeometry& Geometry = GetCachedGeometry();
-	const float PixelWidth = Geometry.GetAbsoluteSize().X;
+	// The screen width decides, and it has to come from the viewport rather than from this
+	// widget: inside a CommonUI stack the dossier is measured from its content, so hiding the
+	// previews shrank the very width that hid them and the layout latched in the compact state.
+	// The viewport is what the player sees and it does not depend on this decision. The painted
+	// width still counts, because a widget that has been given real space (a full-screen stack)
+	// may be wider than the window is tall — taking the larger of the two keeps the answer
+	// monotonic: hiding never makes the input bigger, so the decision cannot flip back.
+	FVector2D ViewportSize;
+	float ViewportWidth = 0.f;
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->GetViewportSize(ViewportSize);
+		ViewportWidth = ViewportSize.X;
+	}
+	const float PanelWidth = GetCachedGeometry().GetAbsoluteSize().X;
+	const float PixelWidth = FMath::Max(ViewportWidth, PanelWidth);
 	if (PixelWidth <= 0.f || FMath::IsNearlyEqual(PixelWidth, LastDashboardWidth, 1.f))
 	{
 		return;
@@ -131,8 +146,8 @@ void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
 	}
 
 	UE_LOG(LogTerritory, Display,
-		TEXT("[Dossier] layout width %.0f px (local %.0f): previews %s, sidebar %.0f."),
-		PixelWidth, Geometry.GetLocalSize().X, bSeatsPreviews ? TEXT("shown") : TEXT("hidden"),
+		TEXT("[Dossier] screen width %.0f px (panel %.0f): previews %s, sidebar %.0f."),
+		PixelWidth, GetCachedGeometry().GetAbsoluteSize().X, bSeatsPreviews ? TEXT("shown") : TEXT("hidden"),
 		bSeatsPreviews ? SidebarWidth : CompactSidebarWidth);
 }
 
@@ -227,6 +242,19 @@ void UTerritoryDossierWidget::NativeDestruct()
 
 void UTerritoryDossierWidget::BuildNativeLayout()
 {
+	// The dashboard row is authored with the timeline holding the width it asks for, which left
+	// the preview column nothing to paint: at run time both sides fill, so the row splits its
+	// width instead of letting one side win. The rule that collapses the column on a small
+	// window still owns the cheap state, and the timeline's rows wrap rather than overdraw.
+	if (RightColumn)
+	{
+		if (UHorizontalBoxSlot* RightSlot = Cast<UHorizontalBoxSlot>(RightColumn->Slot))
+		{
+			RightSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			RightSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+	}
+
 	BindTabButton(Btn_HistoryTab, ETerritoryDossierDrawer::History);
 	BindTabButton(Btn_CollectiblesTab, ETerritoryDossierDrawer::Collectibles);
 	BindTabButton(Btn_RelationshipsTab, ETerritoryDossierDrawer::Relationships);
