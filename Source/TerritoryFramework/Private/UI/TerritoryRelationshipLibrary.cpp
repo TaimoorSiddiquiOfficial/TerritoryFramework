@@ -8,6 +8,7 @@
 #include "Core/TerritoryDeveloperSettings.h"
 #include "Core/TerritoryEvidenceTypes.h"
 #include "Core/TerritorySubjectDefinition.h"
+#include "AI/NPCDefinition.h"
 #include "Engine/World.h"
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
@@ -155,11 +156,14 @@ TArray<FTerritoryRelationshipFactionView> UTerritoryRelationshipLibrary::BuildFa
 	// The faction set is the union of what the campaign recorded and what it has scored:
 	// a faction with reputation but no facts still belongs on this page, and so does the
 	// campaign's own subject faction even before either exists.
+	const TArray<FTerritoryEvidenceRecord> Facts =
+		bFactsKnown ? Ledger->GetEvidenceRecords() : TArray<FTerritoryEvidenceRecord>();
+
 	TArray<FGameplayTag> Factions;
 	TMap<FGameplayTag, int32> FactCounts;
 	if (bFactsKnown)
 	{
-		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+		for (const FTerritoryEvidenceRecord& Record : Facts)
 		{
 			if (!Record.InstigatorFaction.IsValid())
 			{
@@ -227,16 +231,26 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 	TArray<FTerritoryRelationshipSubjectView> Rows;
 
 	UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
-	if (!Ledger || !Ledger->IsEvidenceLedgerReady())
+	const bool bFactsKnown = Ledger && Ledger->IsEvidenceLedgerReady();
+
+	// Facts and remembered choices arrive independently: a client whose ledger has not synced
+	// can still know what it remembers about someone, and the other way round. Only when
+	// neither authority knows anything is there genuinely nothing to show.
+	const UTerritoryRelationshipSubsystem* RelationshipAuthority = TerritoryRelationshipPrivate::GetRelationships(WorldContextObject);
+	const bool bStandingKnown = RelationshipAuthority && RelationshipAuthority->IsRelationshipLedgerReady();
+	if (!bFactsKnown && !bStandingKnown)
 	{
 		return Rows;
 	}
+
+	const TArray<FTerritoryEvidenceRecord> Facts =
+		bFactsKnown ? Ledger->GetEvidenceRecords() : TArray<FTerritoryEvidenceRecord>();
 
 	// Subjects keep the ledger's own identity: one row per stable GUID, counted from the
 	// facts themselves. A fact with no subject is not attached to a person, so it is
 	// counted by the summary instead of being blamed on somebody.
 	TMap<FGuid, int32> RowIndices;
-	for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+	for (const FTerritoryEvidenceRecord& Record : Facts)
 	{
 		if (!Record.SubjectId.IsValid())
 		{
@@ -304,6 +318,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 			Row.bStandingKnown = true;
 			Row.StandingChangeCount = Entry.ChangeCount;
 			Row.LastStandingReason = Entry.LastReason;
+			Row.LastStandingGameTimeSeconds = Entry.LastChangeGameTimeSeconds;
 			Row.Dimensions = Entry.Dimensions;
 		}
 	}
@@ -321,6 +336,7 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 			if (const UTerritorySubjectDefinition* Definition = Registry->FindSubject(Row.SubjectId))
 			{
 				Row.RoleText = Definition->RoleText;
+				Row.ProfileText = UTerritoryRelationshipLibrary::GetSubjectProfileText(WorldContextObject, Row.SubjectId);
 				Row.FactionTag = Definition->FactionTag;
 				Row.FactionName = UTerritoryRelationshipLibrary::GetTagDisplayText(Definition->FactionTag);
 			}
@@ -336,9 +352,14 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 		}
 	}
 
+	// The directory sorts on whichever came last, a fact in the world or a choice the person
+	// remembers: sorting on facts alone would push someone the player just spoke to down the
+	// list whenever their last capture happened earlier.
 	Rows.Sort([](const FTerritoryRelationshipSubjectView& A, const FTerritoryRelationshipSubjectView& B)
 	{
-		return A.LastFactGameTimeSeconds > B.LastFactGameTimeSeconds;
+		const double LatestA = FMath::Max(A.LastFactGameTimeSeconds, A.LastStandingGameTimeSeconds);
+		const double LatestB = FMath::Max(B.LastFactGameTimeSeconds, B.LastStandingGameTimeSeconds);
+		return LatestA > LatestB;
 	});
 
 	return Rows;
@@ -419,6 +440,21 @@ FText UTerritoryRelationshipLibrary::GetSubjectNameText(const UTerritorySubjectR
 			{
 				return Subject->DisplayName;
 			}
+
+			// A subject that names nobody itself borrows the character's name from the
+			// Narrative NPC profile it points at, so the story keeps owning the identity.
+			if (const UNPCDefinition* Profile = Subject->GetNPCProfile())
+			{
+				if (!Profile->NPCName.IsEmpty())
+				{
+					return Profile->NPCName;
+				}
+
+				if (!Profile->NPCID.IsNone())
+				{
+					return FText::FromName(Profile->NPCID);
+				}
+			}
 		}
 	}
 
@@ -467,6 +503,45 @@ UTerritorySubjectRegistry* UTerritoryRelationshipLibrary::GetSubjectRegistry(con
 FText UTerritoryRelationshipLibrary::ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId)
 {
 	return GetSubjectNameText(GetSubjectRegistry(WorldContextObject), SubjectId);
+}
+
+UNPCDefinition* UTerritoryRelationshipLibrary::GetSubjectNPCProfile(const UObject* WorldContextObject, const FGuid& SubjectId)
+{
+	const UTerritorySubjectRegistry* Registry = GetSubjectRegistry(WorldContextObject);
+	if (!Registry || !SubjectId.IsValid())
+	{
+		return nullptr;
+	}
+
+	const UTerritorySubjectDefinition* Subject = Registry->FindSubject(SubjectId);
+	return Subject ? Subject->GetNPCProfile() : nullptr;
+}
+
+FText UTerritoryRelationshipLibrary::GetSubjectProfileText(const UObject* WorldContextObject, const FGuid& SubjectId)
+{
+	const UNPCDefinition* Profile = GetSubjectNPCProfile(WorldContextObject, SubjectId);
+	if (!Profile)
+	{
+		// No bridge: the page says nothing rather than pretending the story knows this person.
+		return FText::GetEmpty();
+	}
+
+	// Only what the profile actually owns is listed. Narrative Pro 2.5 does not reference
+	// quests from UNPCDefinition, so claiming "quests" here would be inventing data.
+	TArray<FString> Parts;
+	Parts.Add(Profile->GetName());
+
+	if (!Profile->Dialogue.IsNull())
+	{
+		Parts.Add(FString::Printf(TEXT("dialogue %s"), *Profile->Dialogue.GetAssetName()));
+	}
+
+	if (!Profile->TaggedDialogueSet.IsNull())
+	{
+		Parts.Add(FString::Printf(TEXT("tagged dialogue %s"), *Profile->TaggedDialogueSet.GetAssetName()));
+	}
+
+	return FText::FromString(FString::Join(Parts, TEXT("  |  ")));
 }
 
 TSoftObjectPtr<UTexture2D> UTerritoryRelationshipLibrary::GetSubjectPortrait(
@@ -583,6 +658,43 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 	// of pretending everything happened just now.
 	const double Now = UTerritoryEvidenceLedgerSubsystem::ResolveCampaignGameTime(WorldContextObject);
 
+	// Facts and remembered choices are stamped by the same campaign clock, so one formatter
+	// serves both kinds of memory. A world without a clock yet reports the raw time instead of
+	// pretending everything happened just now.
+	auto DescribeAge = [&Now](double GameTimeSeconds) -> FText
+	{
+		const double Elapsed = Now > 0.0 && GameTimeSeconds > 0.0 ? Now - GameTimeSeconds : -1.0;
+		if (Elapsed < 0.0)
+		{
+			return FText::Format(
+				LOCTEXT("MemoryAtCampaignTime", "at T+{0} s"),
+				FText::AsNumber(FMath::RoundToInt(GameTimeSeconds)));
+		}
+
+		if (Elapsed < 60.0)
+		{
+			return LOCTEXT("MemoryMomentsAgo", "moments ago");
+		}
+
+		if (Elapsed < 3600.0)
+		{
+			return FText::Format(
+				LOCTEXT("MemoryMinutesAgo", "{0} min ago"),
+				FText::AsNumber(FMath::RoundToInt(Elapsed / 60.0)));
+		}
+
+		if (Elapsed < 86400.0)
+		{
+			return FText::Format(
+				LOCTEXT("MemoryHoursAgo", "{0} h ago"),
+				FText::AsNumber(FMath::RoundToInt(Elapsed / 3600.0)));
+		}
+
+		return FText::Format(
+			LOCTEXT("MemoryDaysAgo", "{0} d ago"),
+			FText::AsNumber(FMath::RoundToInt(Elapsed / 86400.0)));
+	};
+
 	for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
 	{
 		if (Record.SubjectId != SubjectId)
@@ -596,37 +708,38 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 		Memory.Weight = Record.Weight;
 		Memory.GameTimeSeconds = Record.GameTimeSeconds;
 
-		const double Elapsed = Now > 0.0 && Record.GameTimeSeconds > 0.0 ? Now - Record.GameTimeSeconds : -1.0;
-		if (Elapsed < 0.0)
-		{
-			Memory.RelativeTimeText = FText::Format(
-				LOCTEXT("MemoryAtCampaignTime", "at T+{0} s"),
-				FText::AsNumber(FMath::RoundToInt(Record.GameTimeSeconds)));
-		}
-		else if (Elapsed < 60.0)
-		{
-			Memory.RelativeTimeText = LOCTEXT("MemoryMomentsAgo", "moments ago");
-		}
-		else if (Elapsed < 3600.0)
-		{
-			Memory.RelativeTimeText = FText::Format(
-				LOCTEXT("MemoryMinutesAgo", "{0} min ago"),
-				FText::AsNumber(FMath::RoundToInt(Elapsed / 60.0)));
-		}
-		else if (Elapsed < 86400.0)
-		{
-			Memory.RelativeTimeText = FText::Format(
-				LOCTEXT("MemoryHoursAgo", "{0} h ago"),
-				FText::AsNumber(FMath::RoundToInt(Elapsed / 3600.0)));
-		}
-		else
-		{
-			Memory.RelativeTimeText = FText::Format(
-				LOCTEXT("MemoryDaysAgo", "{0} d ago"),
-				FText::AsNumber(FMath::RoundToInt(Elapsed / 86400.0)));
-		}
+		Memory.RelativeTimeText = DescribeAge(Record.GameTimeSeconds);
 
 		Memories.Add(Memory);
+	}
+
+	// A choice a character remembers lives in the standing window, not in the evidence ledger.
+	// Dialogue is exactly where those promises are made, so the profile reads both authorities
+	// and keeps them separate: the ledger stays the record of what happened in the world, the
+	// standing window stays the record of what one person remembers about the player.
+	if (const UTerritoryRelationshipSubsystem* Relationship = TerritoryRelationshipPrivate::GetRelationships(WorldContextObject))
+	{
+		for (const FTerritoryStandingChange& Change : Relationship->GetPersistentState())
+		{
+			if (Change.SubjectId != SubjectId)
+			{
+				continue;
+			}
+
+			FTerritoryRelationshipMemoryView Memory;
+			Memory.Headline = Change.Reason.IsEmpty()
+				? FText::Format(LOCTEXT("MemoryChoiceNoReason", "A remembered choice moved standing by {0}."),
+					FText::AsNumber(Change.Delta))
+				: FText::Format(LOCTEXT("MemoryChoice", "{0}  ({1} standing)"),
+					Change.Reason,
+					FText::AsNumber(Change.Delta));
+			// A choice is not a weighed world fact, so it carries no ledger weight. The row
+			// prints the weight only when a fact actually has one.
+			Memory.Weight = 0;
+			Memory.GameTimeSeconds = Change.GameTimeSeconds;
+			Memory.RelativeTimeText = DescribeAge(Change.GameTimeSeconds);
+			Memories.Add(Memory);
+		}
 	}
 
 	Memories.Sort([](const FTerritoryRelationshipMemoryView& A, const FTerritoryRelationshipMemoryView& B)

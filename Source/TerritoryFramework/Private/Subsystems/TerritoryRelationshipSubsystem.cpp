@@ -74,6 +74,13 @@ bool UTerritoryRelationshipSubsystem::HasContextBeenApplied(const FGuid& Subject
 		return false;
 	}
 
+	// The guard list outlives the window: a once-per-campaign choice stays refused even after
+	// its row was evicted, which keeps a replay from paying out twice.
+	if (AppliedContexts.Contains(ContextId))
+	{
+		return true;
+	}
+
 	for (const FTerritoryStandingChange& Change : Changes)
 	{
 		if (Change.SubjectId == SubjectId && Change.ContextId == ContextId)
@@ -154,6 +161,7 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 	Change.DimensionDelta = DimensionDelta;
 	Changes.Add(Change);
 	++RecordedChanges;
+	RememberAppliedContext(ContextId);
 
 	FTerritoryStandingEntry& Entry = EntryIndex == INDEX_NONE
 		? Entries.AddDefaulted_GetRef()
@@ -188,6 +196,14 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::ApplyRelations
 		return Result;
 	}
 
+	// A repeated choice is a no-op for the whole choice, not only for its standing half: the
+	// faction reputation is part of the same commit. AdjustStanding answers "already applied"
+	// as a success, so without this the dialogue could hand out reputation on every replay.
+	if (Result.bAlreadyApplied)
+	{
+		return Result;
+	}
+
 	// The faction half goes through the authority that already owns reputation. A choice
 	// that names no faction, or moves no reputation, simply has no faction half.
 	if (FactionTag.IsValid() && FactionReputationDelta != 0)
@@ -198,7 +214,7 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::ApplyRelations
 
 			// The window keeps the faction half, so the Dossier can say which faction moved
 			// with the same choice instead of showing a standing number with no explanation.
-			if (!Result.bAlreadyApplied && Changes.Num() > 0)
+			if (Changes.Num() > 0)
 			{
 				FTerritoryStandingChange& Last = Changes.Last();
 				Last.FactionTag = FactionTag;
@@ -261,6 +277,27 @@ void UTerritoryRelationshipSubsystem::RestorePersistentState(const TArray<FTerri
 	bStandingKnown = true;
 }
 
+void UTerritoryRelationshipSubsystem::RememberAppliedContext(const FGuid& ContextId)
+{
+	if (!ContextId.IsValid() || MaxRememberedContexts <= 0)
+	{
+		return;
+	}
+
+	if (AppliedContexts.Contains(ContextId))
+	{
+		return;
+	}
+
+	AppliedContexts.Add(ContextId);
+
+	if (AppliedContexts.Num() > MaxRememberedContexts)
+	{
+		const int32 Excess = AppliedContexts.Num() - MaxRememberedContexts;
+		AppliedContexts.RemoveAt(0, Excess, EAllowShrinking::No);
+	}
+}
+
 void UTerritoryRelationshipSubsystem::EnforceRetention()
 {
 	if (MaxStandingChanges <= 0)
@@ -274,6 +311,14 @@ void UTerritoryRelationshipSubsystem::EnforceRetention()
 	}
 
 	const int32 Excess = Changes.Num() - MaxStandingChanges;
+
+	// Every evicted row leaves its context id behind before it goes: the row is a projection of
+	// recent activity, the guard is what stops a replay from paying out twice.
+	for (int32 Index = 0; Index < Excess; ++Index)
+	{
+		RememberAppliedContext(Changes[Index].ContextId);
+	}
+
 	Changes.RemoveAt(0, Excess, EAllowShrinking::No);
 	EvictedChanges += Excess;
 

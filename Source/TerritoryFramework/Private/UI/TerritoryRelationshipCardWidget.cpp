@@ -84,9 +84,24 @@ FLinearColor UTerritoryRelationshipCardWidget::GetBandColor(ETerritoryRelationsh
 	}
 }
 
+void UTerritoryRelationshipCardWidget::SetRelationshipCardSelected(bool bSelected)
+{
+	bIsSelectedCard = bSelected;
+	RefreshCard();
+}
+
 void UTerritoryRelationshipCardWidget::RefreshCard()
 {
 	const FLinearColor BandColor = GetBandColor(View.Band);
+
+	if (CardSurface)
+	{
+		// Selected is a frame, not a fill: the card keeps its band colour and the surface says
+		// which one the detail panel is describing.
+		CardSurface->SetBrushColor(bIsSelectedCard
+			? FLinearColor(0.851f, 0.647f, 0.180f, 0.16f)
+			: FLinearColor(0.043f, 0.047f, 0.055f, 0.94f));
+	}
 
 	if (NameText)
 	{

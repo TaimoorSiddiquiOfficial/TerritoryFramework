@@ -5,6 +5,8 @@
 #include "GameplayTagContainer.h"
 #include "UI/TerritoryActivatableWidget.h"
 #include "UI/TerritoryDossierTypes.h"
+#include "Core/TerritoryEvidenceTypes.h"
+#include "Core/TerritoryStandingTypes.h"
 #include "UI/TerritoryRelationshipTypes.h"
 #include "TerritoryDossierWidget.generated.h"
 
@@ -31,11 +33,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTerritoryDossierFocusRequested, F
 /**
  * The Dossier: one screen for the player's history in this campaign.
  *
- * The shell owns seven drawers (History, Collectibles, NPC Relationships, Game Logs, Statistics,
- * Achievements, Lore) and a category chip row for the timeline. History, Logs and Statistics are
- * read-only projections of the authoritative evidence ledger; the other four pages have no data
- * behind them yet and say so instead of inventing rows. Nothing here writes gameplay state, and
- * nothing here invents a second authority for what happened.
+ * The shell owns seven drawers and a category chip row for the timeline. History, Logs and
+ * Statistics are read-only projections of the evidence ledger; Collectibles and Achievements read
+ * their own authorities' replicated windows; NPC Relationships joins the ledger's facts about a
+ * person with the standing that person remembers, plus the authored subject that names them; Lore
+ * reads discovered collectibles that carry a description. Every page reports what it does not know
+ * instead of inventing rows. Nothing here writes gameplay state, and nothing here invents a second
+ * authority for what happened.
  *
  * The widget stays Abstract so the project authors the layout; this class only binds, reads
  * and formats.
@@ -393,6 +397,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailRoleText;
 
+	/** The Narrative NPC profile and dialogue behind the selected subject, when it has one. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailProfileText;
+
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailBandText;
 
@@ -416,6 +424,13 @@ protected:
 	/** What this band means for the player, as authored; empty when the project wrote none. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UVerticalBox> RelDetailConsequencesBox;
+
+	/**
+	 * Optional heading above the consequence list. The list states what the campaign has been
+	 * configured to do for a band, not what is live right now, so the heading says so.
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailConsequencesHeaderText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailFactionText;
@@ -627,6 +642,23 @@ private:
 	 */
 	void RefreshRelationshipsPage();
 
+	/**
+	 * The Dossier is a live screen: a capture, a kill or a promise kept can land while the
+	 * player has it open. It binds the authorities it presents and rebuilds only the page that
+	 * is on screen, rather than reconstructing every drawer for one new row.
+	 */
+	void BindAuthorityDelegates();
+	void UnbindAuthorityDelegates();
+
+	UFUNCTION()
+	void HandleEvidenceRecordedLive(const FTerritoryEvidenceRecord& Record);
+
+	UFUNCTION()
+	void HandleStandingChangedLive(const FTerritoryStandingChange& Change);
+
+	/** True while the delegates are bound, so construct and destruct cannot double-bind. */
+	bool bBoundToAuthorities = false;
+
 	/** The directory's filtered view of the read model, in the order the page shows it. */
 	TArray<FTerritoryRelationshipSubjectView> FilterRelationshipRows(
 		const TArray<FTerritoryRelationshipSubjectView>& Rows) const;
@@ -640,6 +672,9 @@ private:
 
 	/** Draws the detail panel for the selected person; hides it when nothing is selected. */
 	void RefreshRelationshipDetail();
+
+	/** Repaints every card so exactly the selected one reads as selected. */
+	void UpdateRelationshipCardSelection();
 
 	/**
 	 * Builds the relationship rows into one column, at most Limit rows (0 means every row).

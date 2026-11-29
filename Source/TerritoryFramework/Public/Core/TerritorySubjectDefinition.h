@@ -58,6 +58,27 @@ public:
 		meta = (Categories = "Narrative.Factions"))
 	FGameplayTag FactionTag;
 
+	/**
+	 * The Narrative Pro character this subject stands for, when the person exists in the
+	 * story as an NPC. The profile owns the in-game identity - NPCName, NPCID, the dialogue
+	 * it starts and its tagged dialogue set - so a subject that points at one does not have
+	 * to repeat any of it. This is a read-only bridge: the profile stays the authority for
+	 * the character, and TerritoryFramework still owns only the standing that is remembered.
+	 *
+	 * Narrative Pro 2.5 does not reference quests from UNPCDefinition; quests arrive through
+	 * dialogue and quest assets, so this bridge deliberately does not claim to list them.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Territory|Subject",
+		meta = (DisplayName = "Narrative NPC Profile", AllowAbstract = "false"))
+	TSoftObjectPtr<class UNPCDefinition> NPCProfile;
+
+	/**
+	 * The character this subject bridges to, loaded on demand. Null when the subject names
+	 * nobody in the story, which is a valid authoring choice.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Subject")
+	class UNPCDefinition* GetNPCProfile() const;
+
 	/** True when this asset can be used to name a subject in the UI. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Subject")
 	bool IsUsable() const { return SubjectId.IsValid() && !DisplayName.IsEmpty(); }

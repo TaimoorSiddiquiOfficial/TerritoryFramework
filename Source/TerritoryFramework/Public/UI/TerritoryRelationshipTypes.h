@@ -143,6 +143,10 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	int32 StandingChangeCount = 0;
 
+	/** Campaign time of the most recent remembered choice, or 0 when none was recorded. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	double LastStandingGameTimeSeconds = 0.0;
+
 	/** The reason the player's last choice carried, when it had one. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	FText LastStandingReason;
@@ -185,6 +189,13 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	/** The role text authored on the registry entry, empty when none was authored. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	FText RoleText;
+
+	/**
+	 * The story assets behind this person, when the subject bridges to a Narrative NPC
+	 * profile: the profile, the dialogue it starts and its tagged dialogue set. Empty when
+	 * the subject names no NPC, so the page can leave the line out rather than invent one.
+	 */
+	FText ProfileText;
 
 	/**
 	 * The separate axes this person's recorded choices have moved, accumulated from the

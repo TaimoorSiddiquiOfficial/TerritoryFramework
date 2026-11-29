@@ -35,6 +35,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
 	void InitializeRelationshipCard(const FTerritoryRelationshipSubjectView& InView);
 
+	/**
+	 * Marks this card as the one the detail panel is showing. Selection is a state of the
+	 * screen, not of the record, so it is set from the outside instead of being stored twice.
+	 */
+	void SetRelationshipCardSelected(bool bSelected);
+
 	/** The row this card is showing, for a parent that wants to re-read it. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	const FTerritoryRelationshipSubjectView& GetRelationshipCard() const { return View; }
@@ -84,4 +90,7 @@ private:
 	void HandleSelectClicked();
 
 	FTerritoryRelationshipSubjectView View;
+
+	/** True while this card is the one the detail panel shows. */
+	bool bIsSelectedCard = false;
 };

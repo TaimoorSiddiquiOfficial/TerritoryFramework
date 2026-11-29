@@ -115,9 +115,28 @@ private:
 	double GetCampaignGameTime() const;
 	int32 FindEntryIndex(const FGuid& SubjectId) const;
 	bool HasContextBeenApplied(const FGuid& SubjectId, const FGuid& ContextId) const;
+	/** Remembers a context id as applied, trimming the oldest when the guard list is full. */
+	void RememberAppliedContext(const FGuid& ContextId);
+
 	void EnforceRetention();
 	void RebuildEntries();
 	UTerritoryDiplomacySubsystem* GetDiplomacy() const;
+
+	/**
+	 * Context ids this campaign has already applied, kept past the change window.
+	 *
+	 * The change window is a bounded projection of recent activity, but the replay guard has to
+	 * outlive it: a once-per-campaign choice whose row was evicted must still refuse to move the
+	 * standing a second time. Only the ids are kept here, not the changes themselves.
+	 */
+	UPROPERTY(SaveGame)
+	TArray<FGuid> AppliedContexts;
+
+	/** How many context ids stay remembered after their change row left the window. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Relationships",
+		meta = (ClampMin = "0", ClampMax = "65536",
+			ToolTip = "Replay guards kept after their change row is evicted. Set to 0 to let the window alone decide."))
+	int32 MaxRememberedContexts = 4096;
 
 	/** Accepted changes, oldest first. Dropped changes stop being replay guards too. */
 	TArray<FTerritoryStandingChange> Changes;

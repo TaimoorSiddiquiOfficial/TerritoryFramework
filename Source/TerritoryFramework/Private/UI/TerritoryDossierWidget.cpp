@@ -15,6 +15,7 @@
 #include "Subsystems/TerritoryAchievementSubsystem.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "UI/TerritoryAchievementTileObject.h"
 #include "UI/TerritoryAchievementTileWidget.h"
 #include "UI/TerritoryCollectibleTileObject.h"
@@ -83,6 +84,7 @@ void UTerritoryDossierWidget::NativeOnInitialized()
 void UTerritoryDossierWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	BindAuthorityDelegates();
 	BuildNativeLayout();
 	ApplyTypeScale();
 	RefreshDossier();
@@ -213,6 +215,8 @@ void UTerritoryDossierWidget::ApplyTypeScale()
 
 void UTerritoryDossierWidget::NativeDestruct()
 {
+	UnbindAuthorityDelegates();
+
 	for (const TObjectPtr<UNarrativeCommonButtonBase>& Button : BoundTabButtons)
 	{
 		if (Button)
@@ -1502,6 +1506,8 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 
 void UTerritoryDossierWidget::RefreshRelationshipDetail()
 {
+	UpdateRelationshipCardSelection();
+
 	const bool bHasSelection = SelectedRelationshipSubject.IsValid();
 
 	if (RelationshipsDetailPanel)
@@ -1528,6 +1534,15 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 		const FText Role = Found ? Found->RoleText : FText::GetEmpty();
 		RelDetailRoleText->SetText(Role);
 		RelDetailRoleText->SetVisibility(Role.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+
+	if (RelDetailProfileText)
+	{
+		// The story's own assets for this person. A subject that bridges to no NPC profile
+		// leaves the line out instead of printing an empty promise.
+		const FText ProfileLine = Found ? Found->ProfileText : FText::GetEmpty();
+		RelDetailProfileText->SetText(ProfileLine);
+		RelDetailProfileText->SetVisibility(ProfileLine.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	}
 
 	if (RelDetailBandText)
@@ -1601,8 +1616,12 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 
 		for (const FTerritoryRelationshipMemoryView& Memory : Memories)
 		{
-			const FText Meta = FText::Format(LOCTEXT("RelationshipMemoryMeta", "{0}  |  weight {1}"),
-				Memory.RelativeTimeText, FText::AsNumber(Memory.Weight));
+			// A remembered choice carries no ledger weight, so the meta line prints one only
+			// when the row actually came from a weighed world fact.
+			const FText Meta = Memory.Weight > 0
+				? FText::Format(LOCTEXT("RelationshipMemoryMeta", "{0}  |  weight {1}"),
+					Memory.RelativeTimeText, FText::AsNumber(Memory.Weight))
+				: Memory.RelativeTimeText;
 			if (UWidget* Row = BuildStatisticRow(Memory.Headline, Meta))
 			{
 				RelDetailMemoriesBox->AddChildToVerticalBox(Row);
@@ -1614,6 +1633,14 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 			RelDetailMemoriesEmptyText->SetVisibility(
 				Memories.Num() == 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		}
+	}
+
+	if (RelDetailConsequencesHeaderText)
+	{
+		// The audit was right about this list: it names effects the campaign has configured for
+		// a band, and only the systems that own those effects can say whether one is live yet.
+		RelDetailConsequencesHeaderText->SetText(LOCTEXT("RelationshipConsequencesHeading",
+			"Configured effects for this band"));
 	}
 
 	if (RelDetailConsequencesBox)
@@ -2111,3 +2138,85 @@ void UTerritoryDossierWidget::HandleHistoryRowFocusRequested(FGameplayTag Territ
 }
 
 #undef LOCTEXT_NAMESPACE
+
+
+void UTerritoryDossierWidget::BindAuthorityDelegates()
+{
+	if (bBoundToAuthorities)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (UTerritoryEvidenceLedgerSubsystem* Ledger = World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>())
+	{
+		Ledger->OnEvidenceRecorded.AddDynamic(this, &UTerritoryDossierWidget::HandleEvidenceRecordedLive);
+		bBoundToAuthorities = true;
+	}
+
+	if (UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>())
+	{
+		Relationships->OnStandingChanged.AddDynamic(this, &UTerritoryDossierWidget::HandleStandingChangedLive);
+		bBoundToAuthorities = true;
+	}
+}
+
+void UTerritoryDossierWidget::UnbindAuthorityDelegates()
+{
+	if (!bBoundToAuthorities)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		if (UTerritoryEvidenceLedgerSubsystem* Ledger = World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>())
+		{
+			Ledger->OnEvidenceRecorded.RemoveDynamic(this, &UTerritoryDossierWidget::HandleEvidenceRecordedLive);
+		}
+
+		if (UTerritoryRelationshipSubsystem* Relationships = World->GetSubsystem<UTerritoryRelationshipSubsystem>())
+		{
+			Relationships->OnStandingChanged.RemoveDynamic(this, &UTerritoryDossierWidget::HandleStandingChangedLive);
+		}
+	}
+
+	bBoundToAuthorities = false;
+}
+
+void UTerritoryDossierWidget::HandleEvidenceRecordedLive(const FTerritoryEvidenceRecord& Record)
+{
+	// A fact can arrive for a page that is not open. Only the page on screen is rebuilt: the
+	// counters and the dashboard previews read every authority anyway, so they follow.
+	SetDossierDrawer(SelectedDrawer);
+	RefreshDashboardPreviews();
+}
+
+void UTerritoryDossierWidget::HandleStandingChangedLive(const FTerritoryStandingChange& Change)
+{
+	if (SelectedDrawer == ETerritoryDossierDrawer::Relationships)
+	{
+		RefreshRelationshipsPage();
+	}
+
+	RefreshDashboardPreviews();
+}
+
+void UTerritoryDossierWidget::UpdateRelationshipCardSelection()
+{
+	// One pass over the cards already on screen; the detail panel is the source of truth for
+	// which subject is selected, so this only mirrors it back onto the cards.
+	for (const TObjectPtr<UTerritoryRelationshipCardWidget>& Card : RelationshipCards)
+	{
+		if (Card)
+		{
+			Card->SetRelationshipCardSelected(Card->GetRelationshipCard().SubjectId == SelectedRelationshipSubject);
+		}
+	}
+}

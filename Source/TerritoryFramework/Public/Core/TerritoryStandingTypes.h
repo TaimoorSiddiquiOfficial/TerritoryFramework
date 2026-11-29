@@ -41,12 +41,22 @@ struct TERRITORYFRAMEWORK_API FTerritoryStandingDimensions
 	bool bRecorded = false;
 
 	/** Add another choice's deltas onto these, marking the result as recorded when any moved. */
+	/**
+	 * Largest magnitude one axis can reach.
+	 *
+	 * The axes accumulate over a campaign, so they are clamped to a documented range instead of
+	 * riding an int32 toward overflow: a subject who has been betrayed in every chapter reads as
+	 * fully hostile rather than wrapping around to friendly.
+	 */
+	static constexpr int32 MaximumDimensionMagnitude = 1000;
+
+	/** Adds another set of axis deltas, clamped to the documented range. */
 	void Accumulate(const FTerritoryStandingDimensions& Other)
 	{
-		Trust += Other.Trust;
-		Respect += Other.Respect;
-		Fear += Other.Fear;
-		Affinity += Other.Affinity;
+		Trust = FMath::Clamp(Trust + Other.Trust, -MaximumDimensionMagnitude, MaximumDimensionMagnitude);
+		Respect = FMath::Clamp(Respect + Other.Respect, -MaximumDimensionMagnitude, MaximumDimensionMagnitude);
+		Fear = FMath::Clamp(Fear + Other.Fear, -MaximumDimensionMagnitude, MaximumDimensionMagnitude);
+		Affinity = FMath::Clamp(Affinity + Other.Affinity, -MaximumDimensionMagnitude, MaximumDimensionMagnitude);
 		bRecorded |= Other.bRecorded;
 	}
 };

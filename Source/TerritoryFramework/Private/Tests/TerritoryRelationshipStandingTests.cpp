@@ -639,22 +639,115 @@ bool FTerritoryRelationshipDirectoryReadModelTest::RunTest(const FString& Parame
 		TestTrue(TEXT("Every row's bar is inside 0..1"), Row.StandingFraction >= 0.f && Row.StandingFraction <= 1.f);
 	}
 
-	// The memories are the ledger's own rows, newest first, with a relative stamp.
+	// The memories are the world's rows and the person's own remembered choices, merged newest
+	// first with a relative stamp: three facts here, two from the ledger and one standing move.
 	const TArray<FTerritoryRelationshipMemoryView> Memories =
 		UTerritoryRelationshipLibrary::BuildSubjectMemories(World, Trusted, 0);
-	TestEqual(TEXT("Both facts about the trusted character are listed"), Memories.Num(), 2);
+	TestEqual(TEXT("Two facts and one remembered choice are listed"), Memories.Num(), 3);
 	for (const FTerritoryRelationshipMemoryView& Memory : Memories)
 	{
 		TestFalse(TEXT("A memory has a headline"), Memory.Headline.IsEmpty());
 		TestFalse(TEXT("A memory has a relative stamp"), Memory.RelativeTimeText.IsEmpty());
 	}
-	if (Memories.Num() == 2)
+	for (int32 Index = 1; Index < Memories.Num(); ++Index)
 	{
-		TestTrue(TEXT("The newest memory is listed first"), Memories[0].GameTimeSeconds >= Memories[1].GameTimeSeconds);
+		TestTrue(TEXT("The newest memory is listed first"),
+			Memories[Index - 1].GameTimeSeconds >= Memories[Index].GameTimeSeconds);
+	}
+
+	// The remembered choice carries no evidence weight: it is the person's memory of a choice,
+	// not a fact that happened in the world. Which index it lands on depends on the campaign
+	// clock the fixture writes at, so the test finds it by what it is rather than by position.
+	int32 ChoiceIndex = INDEX_NONE;
+	int32 FactCount = 0;
+	for (int32 Index = 0; Index < Memories.Num(); ++Index)
+	{
+		if (Memories[Index].Weight == 0)
+		{
+			ChoiceIndex = Index;
+		}
+		else
+		{
+			++FactCount;
+		}
+	}
+
+	TestEqual(TEXT("One memory is the remembered choice"), ChoiceIndex == INDEX_NONE ? 0 : 1, 1);
+	TestEqual(TEXT("Two memories are facts from the world"), FactCount, 2);
+	if (ChoiceIndex != INDEX_NONE)
+	{
+		TestTrue(TEXT("The remembered choice says why it was recorded"),
+			Memories[ChoiceIndex].Headline.ToString().Contains(TEXT("Helped the watch")));
 	}
 
 	TestEqual(TEXT("A person with no fact has no memories"),
 		UTerritoryRelationshipLibrary::BuildSubjectMemories(World, FGuid::NewGuid(), 0).Num(), 0);
+
+	return true;
+}
+
+/**
+ * A repeated dialogue choice must pay its faction reputation exactly once.
+ *
+ * The standing window already refuses a repeated context id; the composed choice used to walk
+ * past that refusal straight into the diplomacy authority, so a conversation the player could
+ * replay handed out reputation every time. This test pins the composed half of the rule.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryRepeatedChoicePaysReputationOnceTest,
+	"TerritoryFramework.Relationships.Standing.RepeatedChoicePaysReputationOnce",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryRepeatedChoicePaysReputationOnceTest::RunTest(const FString& Parameters)
+{
+	FWorldContext Context;
+	UWorld* World = TerritoryRelationshipTests::CreateStartedWorld(Context, false);
+	if (!TestNotNull(TEXT("A server world can be created"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipTests::GetRelationships(World);
+	if (!TestNotNull(TEXT("The world has a relationship authority"), Relationships))
+	{
+		return false;
+	}
+
+	UTerritoryDiplomacySubsystem* Diplomacy = World->GetSubsystem<UTerritoryDiplomacySubsystem>();
+	if (!TestNotNull(TEXT("The world has a diplomacy authority"), Diplomacy))
+	{
+		return false;
+	}
+
+	const FGameplayTag Faction = FGameplayTag::RequestGameplayTag(TEXT("Narrative.Factions.Heroes"), false);
+	if (!TestTrue(TEXT("The Heroes faction tag exists"), Faction.IsValid()))
+	{
+		return false;
+	}
+
+	const FGuid Subject = FGuid::NewGuid();
+	const FGuid Choice = UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("P0|Replay"));
+	const FTerritoryStandingDimensions Dimensions;
+	const FText Reason = FText::FromString(TEXT("Kept her promise"));
+
+	const int32 Before = Diplomacy->GetReputation(Faction);
+
+	const FTerritoryStandingMutationResult First = Relationships->ApplyRelationshipChoice(
+		Subject, 20, Dimensions, Faction, 15, Choice, Reason);
+	TestTrue(TEXT("The first choice is accepted"), First.bSuccess);
+	TestFalse(TEXT("The first choice is new"), First.bAlreadyApplied);
+
+	const int32 AfterFirst = Diplomacy->GetReputation(Faction);
+	TestEqual(TEXT("The first choice pays its reputation once"), AfterFirst - Before, 15);
+
+	const FTerritoryStandingMutationResult Repeat = Relationships->ApplyRelationshipChoice(
+		Subject, 20, Dimensions, Faction, 15, Choice, Reason);
+	TestTrue(TEXT("A repeated choice still reports success"), Repeat.bSuccess);
+	TestTrue(TEXT("A repeated choice is reported as already applied"), Repeat.bAlreadyApplied);
+	TestEqual(TEXT("A repeated choice never pays reputation twice"),
+		Diplomacy->GetReputation(Faction) - AfterFirst, 0);
+	TestEqual(TEXT("A repeated choice never moves standing twice"), Repeat.Entry.Standing, 20);
+	TestEqual(TEXT("A repeated choice is not counted twice"), Repeat.Entry.ChangeCount, 1);
 
 	return true;
 }

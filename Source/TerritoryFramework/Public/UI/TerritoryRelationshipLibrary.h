@@ -115,4 +115,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Subject Portrait"))
 	static TSoftObjectPtr<UTexture2D> GetSubjectPortrait(const UObject* WorldContextObject, const FGuid& SubjectId);
+
+	/**
+	 * The Narrative Pro character this subject bridges to, when the story authored one. The
+	 * profile owns the identity (NPCName, NPCID, dialogue); TerritoryFramework only owns the
+	 * standing it remembers, so this is a read of the vendor asset, never a copy of it.
+	 */
+	static class UNPCDefinition* GetSubjectNPCProfile(const UObject* WorldContextObject, const FGuid& SubjectId);
+
+	/**
+	 * A short line naming the story assets behind a subject: the profile, the dialogue it
+	 * starts and its tagged dialogue set. Empty when the subject names no NPC. Quests are
+	 * deliberately absent - Narrative Pro 2.5 does not reference them from UNPCDefinition.
+	 */
+	static FText GetSubjectProfileText(const UObject* WorldContextObject, const FGuid& SubjectId);
 };

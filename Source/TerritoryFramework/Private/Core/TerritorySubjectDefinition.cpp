@@ -1,6 +1,7 @@
 // Copyright HOP TRENDY. All Rights Reserved.
 
 #include "Core/TerritorySubjectDefinition.h"
+#include "AI/NPCDefinition.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -28,9 +29,46 @@ EDataValidationResult UTerritorySubjectDefinition::IsDataValid(FDataValidationCo
 			"This subject has no display name, so the Dossier would fall back to printing its id."));
 	}
 
+	if (!NPCProfile.IsNull())
+	{
+		const UNPCDefinition* Profile = NPCProfile.LoadSynchronous();
+		if (!Profile)
+		{
+			Context.AddError(LOCTEXT("SubjectProfileUnresolved",
+				"This subject points at a Narrative NPC profile that does not load, so it cannot borrow the character's name or dialogue."));
+			Result = EDataValidationResult::Invalid;
+		}
+		else
+		{
+			if (DisplayName.IsEmpty() && Profile->NPCName.IsEmpty())
+			{
+				Context.AddWarning(LOCTEXT("SubjectProfileNameless",
+					"Neither this subject nor its Narrative NPC profile carries a name, so the Dossier can only print the subject id."));
+			}
+
+			if (FactionTag.IsValid() && !Profile->DefaultFactions.IsEmpty() && !Profile->DefaultFactions.HasTag(FactionTag))
+			{
+				// Not an error: a person can be remembered under a faction the character asset
+				// does not seed. It is worth a warning because a mismatch usually means one of
+				// the two assets was authored before the story moved the character.
+				Context.AddWarning(FText::Format(LOCTEXT("SubjectProfileFactionMismatch",
+					"This subject says faction {0}, but its Narrative NPC profile seeds {1}. Check which one the story actually uses."),
+					FText::FromString(FactionTag.ToString()),
+					FText::FromString(Profile->DefaultFactions.ToStringSimple())));
+			}
+		}
+	}
+
 	return Result;
 }
 #endif
+
+UNPCDefinition* UTerritorySubjectDefinition::GetNPCProfile() const
+{
+	// Not editor-only: the Dossier reads the profile at runtime to borrow the character's
+	// name and dialogue. A subject that names nobody simply answers null.
+	return NPCProfile.IsNull() ? nullptr : NPCProfile.LoadSynchronous();
+}
 
 int32 UTerritorySubjectRegistry::LoadSubjects(TArray<UTerritorySubjectDefinition*>& OutSubjects) const
 {
