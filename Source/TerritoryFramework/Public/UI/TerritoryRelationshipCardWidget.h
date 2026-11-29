@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/IUserObjectListEntry.h"
 #include "UI/TerritoryRelationshipTypes.h"
 
 #include "TerritoryRelationshipCardWidget.generated.h"
@@ -18,6 +19,31 @@ class UNarrativeCommonButtonBase;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTerritoryRelationshipCardSelected, FGuid, SubjectId);
 
 /**
+ * The list item a virtualized directory hands to a card entry.
+ *
+ * The page owns no card widgets when the list drives the directory: it hands the list one of these
+ * per person, and the list recycles card widgets as the player scrolls. It carries the same row the
+ * non-virtualized path passes straight to the card.
+ */
+UCLASS(BlueprintType)
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipCardObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Fill this item with the row the card should draw. */
+	void SetRelationshipView(const FTerritoryRelationshipSubjectView& InView) { View = InView; }
+
+	/** The row this item carries. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	const FTerritoryRelationshipSubjectView& GetRelationshipView() const { return View; }
+
+private:
+	UPROPERTY()
+	FTerritoryRelationshipSubjectView View;
+};
+
+/**
  * One person's card in the Dossier's relationship directory: portrait, name, the faction line,
  * the standing pill and the bar that reads the same number.
  *
@@ -26,7 +52,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTerritoryRelationshipCardSelected
  * not name still draws - with its short id and no portrait rather than a borrowed face.
  */
 UCLASS(BlueprintType, Blueprintable)
-class TERRITORYFRAMEWORK_API UTerritoryRelationshipCardWidget : public UUserWidget
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipCardWidget : public UUserWidget,
+	public IUserObjectListEntry
 {
 	GENERATED_BODY()
 
@@ -44,6 +71,11 @@ public:
 	/** The row this card is showing, for a parent that wants to re-read it. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	const FTerritoryRelationshipSubjectView& GetRelationshipCard() const { return View; }
+
+	//~ Begin IUserObjectListEntry
+	/** A virtualized list hands the card its row through this instead of InitializeRelationshipCard. */
+	virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
+	//~ End IUserObjectListEntry
 
 	/** Raised when the card's own button is pressed. */
 	UPROPERTY(BlueprintAssignable, Category = "Territory|Relationships")
@@ -82,6 +114,13 @@ private:
 	/** Apply the current row to the authored widgets. */
 	void RefreshCard();
 
+	/**
+	 * Draw the portrait without blocking the game thread. A face that is not resident yet is asked
+	 * for asynchronously and the frame stays hidden until it arrives; a card that scrolls away or is
+	 * reused for someone else drops the answer instead of painting the wrong person.
+	 */
+	void ApplyPortrait();
+
 	/** The colour the band gets, shared with the page's detail panel. */
 	static FLinearColor GetBandColor(ETerritoryRelationshipBand Band);
 
@@ -93,4 +132,10 @@ private:
 
 	/** True while this card is the one the detail panel shows. */
 	bool bIsSelectedCard = false;
+
+	/** The in-flight portrait request, cancelled when the card goes away. */
+	TSharedPtr<struct FStreamableHandle> PortraitHandle;
+
+	/** The path the in-flight request was made for, so a reused card can ignore a stale answer. */
+	FSoftObjectPath RequestedPortraitPath;
 };

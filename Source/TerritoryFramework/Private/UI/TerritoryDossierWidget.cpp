@@ -25,6 +25,7 @@
 #include "UI/TerritoryUITheme.h"
 #include "Engine/GameViewportClient.h"
 #include "UI/TerritoryDossierEntryObject.h"
+#include "UI/TerritoryDossierStatistics.h"
 #include "UI/TerritoryDossierRowWidget.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
 #include "Engine/World.h"
@@ -1172,13 +1173,11 @@ void UTerritoryDossierWidget::RefreshStatisticRows(UVerticalBox* Target, UTextBl
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	TMap<FGameplayTag, int32> CountsByTag;
 	int64 TotalWeight = 0;
 	if (const UTerritoryEvidenceLedgerSubsystem* Ledger = ResolveDossierLedger(this))
 	{
 		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
 		{
-			CountsByTag.FindOrAdd(Record.EvidenceTag)++;
 			TotalWeight += Record.Weight;
 		}
 	}
@@ -1224,14 +1223,24 @@ void UTerritoryDossierWidget::RefreshStatisticRows(UVerticalBox* Target, UTextBl
 	AddRow(LOCTEXT("DossierStatTrimmed", "Facts trimmed by the retention limit"), FText::AsNumber(State.EvictedCount));
 	AddRow(LOCTEXT("DossierStatWeight", "Recorded weight"), FText::AsNumber(TotalWeight));
 
-	// One row per fact type that actually happened. Nothing is invented for a type with no rows.
-	CountsByTag.KeySort([](const FGameplayTag& A, const FGameplayTag& B) { return A.ToString() < B.ToString(); });
-	for (const TPair<FGameplayTag, int32>& Pair : CountsByTag)
+	// Named campaign numbers next: a player reads "Guards killed  12", not a tag path. The order
+	// is stable, and a tag the library does not name yet still gets a line rather than vanishing.
+	for (const FTerritoryCampaignStatistic& Statistic : UTerritoryDossierStatisticsLibrary::BuildCampaignStatistics(this))
 	{
-		FTerritoryDossierRecordView Sample;
-		Sample.EvidenceTag = Pair.Key;
-		Sample.Category = ResolveDossierCategory(Pair.Key);
-		AddRow(GetEvidenceHeadlineText(Sample), FText::AsNumber(Pair.Value));
+		if (Statistic.bKnown)
+		{
+			AddRow(Statistic.Label, Statistic.ValueText);
+		}
+	}
+
+	// The two authored sets know their own progress; this page only prints what they answer.
+	// The dashboard preview is short of space and skips them.
+	if (bIncludeTitle)
+	{
+		AddRow(LOCTEXT("DossierStatCollectibles", "Collectibles"),
+			UTerritoryDossierStatisticsLibrary::GetCollectibleProgressLine(this));
+		AddRow(LOCTEXT("DossierStatAchievements", "Achievements"),
+			UTerritoryDossierStatisticsLibrary::GetAchievementProgressLine(this));
 	}
 }
 
@@ -1429,17 +1438,43 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 			FText::AsNumber(Rows.Num()), FText::AsNumber(AllRows.Num())));
 	}
 
-	if (RelationshipsDirectoryBox)
+	// One card class serves both directory shapes: the wrap box creates the cards itself, the
+	// virtualized list asks for them through the entry class it owns.
+	TSubclassOf<UTerritoryRelationshipCardWidget> CardClass = RelationshipCardWidgetClass;
+	if (!CardClass)
+	{
+		CardClass = LoadClass<UTerritoryRelationshipCardWidget>(nullptr,
+			TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipCard.WBP_RelationshipCard_C"));
+	}
+
+	if (RelationshipsDirectoryList && CardClass)
+	{
+		// The list recycles a handful of cards for any number of people; the page only hands it the
+		// rows. This is what keeps a long directory off the one-widget-per-row path.
+		RelationshipCardObjects.Reset();
+		for (const FTerritoryRelationshipSubjectView& Row : Rows)
+		{
+			UTerritoryRelationshipCardObject* Item = NewObject<UTerritoryRelationshipCardObject>(this);
+			Item->SetRelationshipView(Row);
+			RelationshipCardObjects.Add(Item);
+		}
+
+		RelationshipsDirectoryList->SetListItems(RelationshipCardObjects);
+		RelationshipsDirectoryList->SetVisibility(ESlateVisibility::Visible);
+
+		if (RelationshipsDirectoryBox)
+		{
+			// Only one directory may draw: the wrap box steps aside once the list is populated.
+			RelationshipsDirectoryBox->ClearChildren();
+			RelationshipCards.Reset();
+			RelationshipsDirectoryBox->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	else if (RelationshipsDirectoryBox)
 	{
 		RelationshipsDirectoryBox->ClearChildren();
 		RelationshipCards.Reset();
-
-		TSubclassOf<UTerritoryRelationshipCardWidget> CardClass = RelationshipCardWidgetClass;
-		if (!CardClass)
-		{
-			CardClass = LoadClass<UTerritoryRelationshipCardWidget>(nullptr,
-				TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipCard.WBP_RelationshipCard_C"));
-		}
+		RelationshipsDirectoryBox->SetVisibility(ESlateVisibility::Visible);
 
 		if (CardClass)
 		{
@@ -1480,7 +1515,7 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 	// when no card class is authored: it may only step aside once a card actually stands there.
 	if (RelationshipsEntries)
 	{
-		RelationshipsEntries->SetVisibility(RelationshipCards.Num() > 0
+		RelationshipsEntries->SetVisibility((RelationshipCards.Num() + RelationshipCardObjects.Num()) > 0
 			? ESlateVisibility::Collapsed
 			: ESlateVisibility::Visible);
 	}
@@ -2210,6 +2245,21 @@ void UTerritoryDossierWidget::HandleStandingChangedLive(const FTerritoryStanding
 
 void UTerritoryDossierWidget::UpdateRelationshipCardSelection()
 {
+	// A virtualized directory keeps its own widgets: ask the list for the entry that is standing
+	// for each row instead of keeping a second array of cards in sync with it.
+	if (RelationshipsDirectoryList)
+	{
+		for (UObject* Item : RelationshipsDirectoryList->GetListItems())
+		{
+			UTerritoryRelationshipCardWidget* Card =
+				RelationshipsDirectoryList->GetEntryWidgetFromItem<UTerritoryRelationshipCardWidget>(Item);
+			if (Card)
+			{
+				Card->SetRelationshipCardSelected(Card->GetRelationshipCard().SubjectId == SelectedRelationshipSubject);
+			}
+		}
+	}
+
 	// One pass over the cards already on screen; the detail panel is the source of truth for
 	// which subject is selected, so this only mirrors it back onto the cards.
 	for (const TObjectPtr<UTerritoryRelationshipCardWidget>& Card : RelationshipCards)

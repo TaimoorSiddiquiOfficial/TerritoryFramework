@@ -380,6 +380,13 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<class UWrapBox> RelationshipsDirectoryBox;
 
+	/**
+	 * Optional virtualized directory. A project that authors a list here gets recycled cards; the
+	 * wrap box beside it stays the fallback for a shell that has no list.
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UTileView> RelationshipsDirectoryList;
+
 	/** Optional line beside the directory: how many people the filter is showing. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelationshipsDirectoryProgressText;
@@ -450,6 +457,9 @@ protected:
 
 	/** Strong references to the cards the directory spawned, so a refresh can rebind them. */
 	TArray<TObjectPtr<class UTerritoryRelationshipCardWidget>> RelationshipCards;
+
+	/** The items handed to the virtualized directory; the list owns their card widgets. */
+	TArray<TObjectPtr<class UTerritoryRelationshipCardObject>> RelationshipCardObjects;
 
 	/** Optional summary line above the relationship rows. */
 	UPROPERTY(meta=(BindWidgetOptional))

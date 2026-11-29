@@ -7,6 +7,8 @@
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "UI/TerritoryUITheme.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
@@ -48,6 +50,13 @@ void UTerritoryRelationshipCardWidget::NativeDestruct()
 	if (SelectButton)
 	{
 		SelectButton->OnClicked().RemoveAll(this);
+	}
+
+	// A card that is going away must not paint a portrait for whoever holds the slot next.
+	if (PortraitHandle.IsValid())
+	{
+		PortraitHandle->CancelHandle();
+		PortraitHandle.Reset();
 	}
 
 	Super::NativeDestruct();
@@ -143,21 +152,7 @@ void UTerritoryRelationshipCardWidget::RefreshCard()
 			: LOCTEXT("StandingUnrecorded", "none"));
 	}
 
-	if (PortraitImage)
-	{
-		UTexture2D* Texture = View.Portrait.IsNull() ? nullptr : View.Portrait.LoadSynchronous();
-		if (Texture)
-		{
-			PortraitImage->SetBrushFromTexture(Texture, false);
-			PortraitImage->SetBrushSize(FVector2D(96.f, 96.f));
-			PortraitImage->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		else
-		{
-			// No authored face: hide the frame rather than draw an empty box that looks broken.
-			PortraitImage->SetVisibility(ESlateVisibility::Collapsed);
-		}
-	}
+	ApplyPortrait();
 
 	if (CardSurface)
 	{
@@ -178,3 +173,67 @@ void UTerritoryRelationshipCardWidget::HandleSelectClicked()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void UTerritoryRelationshipCardWidget::NativeOnListItemObjectSet(UObject* ListItemObject)
+{
+	UTerritoryRelationshipCardObject* Item = Cast<UTerritoryRelationshipCardObject>(ListItemObject);
+	if (!Item)
+	{
+		// An empty slot in a recycling list: show nothing rather than the previous person.
+		View = FTerritoryRelationshipSubjectView();
+		RefreshCard();
+		return;
+	}
+
+	InitializeRelationshipCard(Item->GetRelationshipView());
+}
+
+void UTerritoryRelationshipCardWidget::ApplyPortrait()
+{
+	if (!PortraitImage)
+	{
+		return;
+	}
+
+	// Already resident, or nothing is authored for this person.
+	UTexture2D* Texture = View.Portrait.IsNull() ? nullptr : View.Portrait.Get();
+	if (Texture)
+	{
+		PortraitImage->SetBrushFromTexture(Texture, false);
+		PortraitImage->SetBrushSize(FVector2D(96.f, 96.f));
+		PortraitImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	// No authored face: hide the frame rather than draw an empty box that looks broken.
+	PortraitImage->SetVisibility(ESlateVisibility::Collapsed);
+
+	if (View.Portrait.IsNull())
+	{
+		return;
+	}
+
+	const FSoftObjectPath Path = View.Portrait.ToSoftObjectPath();
+	if (RequestedPortraitPath == Path && PortraitHandle.IsValid())
+	{
+		// The same request is already on its way; asking twice would only queue the load twice.
+		return;
+	}
+
+	RequestedPortraitPath = Path;
+
+	TWeakObjectPtr<UTerritoryRelationshipCardWidget> WeakThis(this);
+	PortraitHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+		FStreamableDelegate::CreateWeakLambda(this, [WeakThis, Path]()
+		{
+			UTerritoryRelationshipCardWidget* Card = WeakThis.Get();
+			if (!Card || Card->RequestedPortraitPath != Path)
+			{
+				// The card was destroyed, or a recycling list already gave it to someone else.
+				return;
+			}
+
+			Card->ApplyPortrait();
+		}));
+}
+
