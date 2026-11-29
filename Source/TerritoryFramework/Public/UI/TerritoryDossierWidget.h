@@ -449,8 +449,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
 	TSubclassOf<class UTerritoryRelationshipCardWidget> RelationshipCardWidgetClass;
 
+	/** Meter class the detail panel spawns per axis. Falls back to the authored meter when unset. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
+	TSubclassOf<class UTerritoryRelationshipMeterWidget> RelationshipMeterWidgetClass;
+
 	/** The person the detail panel is showing; an invalid id means "nothing selected yet". */
 	FGuid SelectedRelationshipSubject;
+
+	// Set when the player closes the detail panel: a later refresh must not reopen it.
+	bool bRelationshipDetailDismissed = false;
 
 	/** Which chip is on. All by default, so the page always shows the whole directory. */
 	ETerritoryRelationshipFilter RelationshipsFilter = ETerritoryRelationshipFilter::All;

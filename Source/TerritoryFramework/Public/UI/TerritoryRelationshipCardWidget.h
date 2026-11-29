@@ -72,6 +72,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	const FTerritoryRelationshipSubjectView& GetRelationshipCard() const { return View; }
 
+	/**
+	 * Selects this card, exactly as clicking it does.
+	 *
+	 * The card's own button and any page or Blueprint that drives the directory go through here, so
+	 * a listener bound to OnRelationshipSelected hears the choice whichever route was taken. A
+	 * virtualized list hands out its own entry widgets, and without one entry point the click was
+	 * easy to leave unbound (which is how the directory ended up ignoring taps).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void RequestRelationshipSelection();
+
 	//~ Begin IUserObjectListEntry
 	/** A virtualized list hands the card its row through this instead of InitializeRelationshipCard. */
 	virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
@@ -123,10 +134,6 @@ private:
 
 	/** The colour the band gets, shared with the page's detail panel. */
 	static FLinearColor GetBandColor(ETerritoryRelationshipBand Band);
-
-	/** Announce the pick. */
-	UFUNCTION()
-	void HandleSelectClicked();
 
 	FTerritoryRelationshipSubjectView View;
 

@@ -7,6 +7,8 @@
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryRelationshipTypes.h"
 
+#include "Tests/TerritoryRelationshipProbeObject.h"
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace TerritoryRelationshipDirectoryTests
@@ -103,6 +105,43 @@ bool FTerritoryRelationshipPortraitRequestTest::RunTest(const FString& Parameter
 
 	const TSoftObjectPtr<UTexture2D> ZeroId = UTerritoryRelationshipLibrary::GetSubjectPortrait(nullptr, FGuid());
 	TestTrue(TEXT("The zero id answers with an empty reference as well"), ZeroId.IsNull());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryRelationshipCardClickTest,
+	"TerritoryFramework.Relationships.Directory.CardClickReachesTheListener",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryRelationshipCardClickTest::RunTest(const FString& Parameters)
+{
+	// Regression guard for the reported defect: a card the virtualized directory drew did nothing
+	// when the player clicked it, because the list owns those entry widgets and the click was only
+	// bound on the wrap box path. Whoever binds the delegate must hear the choice.
+	FTerritoryRelationshipSubjectView Row;
+	Row.SubjectId = FGuid::NewDeterministicGuid(TEXT("Directory.CardClick.Subject"));
+	Row.SubjectName = FText::FromString(TEXT("Captain Riaz"));
+	Row.BandText = FText::FromString(TEXT("Friendly"));
+	Row.Standing = 25;
+
+	UTerritoryRelationshipCardObject* Item = NewObject<UTerritoryRelationshipCardObject>(GetTransientPackage());
+	Item->SetRelationshipView(Row);
+	TestTrue(TEXT("The list item carries the row it stands for"),
+		Item->GetRelationshipView().SubjectId == Row.SubjectId);
+
+	// The delegate is dynamic, so the listener has to be a UObject with a matching UFUNCTION.
+	UTerritoryRelationshipProbeObject* Probe = NewObject<UTerritoryRelationshipProbeObject>(GetTransientPackage());
+	UTerritoryRelationshipCardWidget* Card = NewObject<UTerritoryRelationshipCardWidget>(GetTransientPackage());
+	Card->OnRelationshipSelected.AddDynamic(Probe, &UTerritoryRelationshipProbeObject::HandleRelationshipSelected);
+
+	Card->InitializeRelationshipCard(Item->GetRelationshipView());
+	TestTrue(TEXT("The card remembers the row it was given"),
+		Card->GetRelationshipCard().SubjectId == Row.SubjectId);
+
+	Card->RequestRelationshipSelection();
+
+	TestEqual(TEXT("One click publishes one selection"), Probe->SelectionCount, 1);
+	TestTrue(TEXT("The click publishes the row's subject"), Probe->LastSubject == Row.SubjectId);
 
 	return true;
 }

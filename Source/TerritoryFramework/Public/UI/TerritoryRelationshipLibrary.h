@@ -109,6 +109,16 @@ public:
 	static FText GetTagDisplayText(FGameplayTag Tag);
 
 	/**
+	 * How long ago a campaign timestamp was, in the player's words ("2 h ago", "moments ago").
+	 *
+	 * The page prints this instead of a raw second count. A world whose clock has not started yet
+	 * reports the campaign time itself rather than pretending the moment is now.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relative Campaign Time"))
+	static FText GetRelativeTimeText(const UObject* WorldContextObject, double GameTimeSeconds);
+
+	/**
 	 * The name a page should print for a subject: the authored display name when the
 	 * registry knows the id, otherwise the short id the page used before a registry
 	 * existed. Never empty, so a row can always be labelled.

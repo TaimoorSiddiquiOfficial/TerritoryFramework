@@ -21,6 +21,7 @@
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryRelationshipCardWidget.h"
+#include "UI/TerritoryRelationshipMeterWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryUITheme.h"
 #include "Engine/GameViewportClient.h"
@@ -1528,7 +1529,16 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 			[this](const FTerritoryRelationshipSubjectView& Row) { return Row.SubjectId == SelectedRelationshipSubject; });
 		if (!bSelectionStillListed)
 		{
-			SelectedRelationshipSubject = Rows[0].SubjectId;
+			if (bRelationshipDetailDismissed)
+			{
+				// The player closed the panel on purpose, so an empty selection stays empty until
+				// they choose somebody.
+				SelectedRelationshipSubject.Invalidate();
+			}
+			else
+			{
+				SelectedRelationshipSubject = Rows[0].SubjectId;
+			}
 		}
 	}
 	else
@@ -1573,11 +1583,21 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 
 	if (RelDetailProfileText)
 	{
-		// The story's own assets for this person. A subject that bridges to no NPC profile
-		// leaves the line out instead of printing an empty promise.
-		const FText ProfileLine = Found ? Found->ProfileText : FText::GetEmpty();
-		RelDetailProfileText->SetText(ProfileLine);
-		RelDetailProfileText->SetVisibility(ProfileLine.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		// What the campaign knows about this person, in the player's words. The old line printed
+		// internal asset names ("NPC_Hashir | dialogue DBP_Hahsir_C") - useful in an editor tool,
+		// wrong on a page a player reads, so the profile bridge feeds the name and this line
+		// carries the story instead.
+		FText StoryLine;
+		if (Found && Found->FactCount > 0)
+		{
+			StoryLine = FText::Format(
+				LOCTEXT("RelationshipStoryLine", "You have crossed paths {0} time(s)  |  last recorded {1}"),
+				FText::AsNumber(Found->FactCount),
+				UTerritoryRelationshipLibrary::GetRelativeTimeText(this, Found->LastFactGameTimeSeconds));
+		}
+
+		RelDetailProfileText->SetText(StoryLine);
+		RelDetailProfileText->SetVisibility(StoryLine.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	}
 
 	if (RelDetailBandText)
@@ -1628,17 +1648,35 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 			LOCTEXT("RelationshipDimensionRespect", "Respect"),
 			LOCTEXT("RelationshipDimensionFear", "Fear"),
 			LOCTEXT("RelationshipDimensionAffinity", "Affinity") };
+		const FText Hints[] = {
+			LOCTEXT("RelationshipDimensionTrustHint", "Whether this person believes you keep your word."),
+			LOCTEXT("RelationshipDimensionRespectHint", "Whether this person rates what you can do."),
+			LOCTEXT("RelationshipDimensionFearHint", "Whether this person is wary of what you might do."),
+			LOCTEXT("RelationshipDimensionAffinityHint", "Whether this person simply likes having you around.") };
 		const int32 Values[] = { Dimensions.Trust, Dimensions.Respect, Dimensions.Fear, Dimensions.Affinity };
 
+		TSubclassOf<UTerritoryRelationshipMeterWidget> MeterClass = RelationshipMeterWidgetClass;
+		if (!MeterClass)
+		{
+			MeterClass = LoadClass<UTerritoryRelationshipMeterWidget>(nullptr,
+				TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipMeter.WBP_RelationshipMeter_C"));
+		}
+
+		APlayerController* MeterOwner = GetOwningPlayer();
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Values); ++Index)
 		{
-			const FText Value = Dimensions.bRecorded
-				? FText::AsNumber(Values[Index])
-				: LOCTEXT("RelationshipDimensionNotRecorded", "not recorded");
-			if (UWidget* Row = BuildStatisticRow(Labels[Index], Value))
+			// A meter reads faster than a signed number, and the four axes stay visibly apart: one
+			// blended score would hide the case this page exists to explain.
+			UTerritoryRelationshipMeterWidget* Meter = (MeterOwner && MeterClass)
+				? CreateWidget<UTerritoryRelationshipMeterWidget>(MeterOwner, MeterClass)
+				: nullptr;
+			if (!Meter)
 			{
-				RelDetailDimensionsBox->AddChildToVerticalBox(Row);
+				continue;
 			}
+
+			Meter->InitializeRelationshipMeter(Labels[Index], Values[Index], Dimensions.bRecorded, Hints[Index]);
+			RelDetailDimensionsBox->AddChildToVerticalBox(Meter);
 		}
 	}
 
@@ -1732,12 +1770,18 @@ void UTerritoryDossierWidget::HandleRelationshipFilterClicked(ETerritoryRelation
 
 void UTerritoryDossierWidget::HandleRelationshipCardSelected(FGuid SubjectId)
 {
+	// Picking somebody is the opposite of dismissing the panel.
+	bRelationshipDetailDismissed = false;
 	SelectedRelationshipSubject = SubjectId;
 	RefreshRelationshipDetail();
 }
 
 void UTerritoryDossierWidget::HandleRelationshipDetailBackClicked()
 {
+	// Closing the panel is a decision, not a gap in the selection: without remembering it the
+	// next refresh (a filter chip, a live standing change) would pick the first row again and the
+	// panel would spring back open.
+	bRelationshipDetailDismissed = true;
 	SelectedRelationshipSubject.Invalidate();
 	RefreshRelationshipDetail();
 }
@@ -2255,6 +2299,11 @@ void UTerritoryDossierWidget::UpdateRelationshipCardSelection()
 				RelationshipsDirectoryList->GetEntryWidgetFromItem<UTerritoryRelationshipCardWidget>(Item);
 			if (Card)
 			{
+				// The list owns these entry widgets, so the click has to be bound here: a card the
+				// list created never passes through the wrap box path that binds it, which is why
+				// tapping a row in the directory did nothing. AddUniqueDynamic keeps a recycled
+				// card from stacking duplicate subscriptions.
+				Card->OnRelationshipSelected.AddUniqueDynamic(this, &UTerritoryDossierWidget::HandleRelationshipCardSelected);
 				Card->SetRelationshipCardSelected(Card->GetRelationshipCard().SubjectId == SelectedRelationshipSubject);
 			}
 		}

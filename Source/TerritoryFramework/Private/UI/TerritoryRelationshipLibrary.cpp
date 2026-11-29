@@ -442,6 +442,44 @@ FText UTerritoryRelationshipLibrary::GetTagDisplayText(FGameplayTag Tag)
 	return FText::FromString(TagName);
 }
 
+FText UTerritoryRelationshipLibrary::GetRelativeTimeText(const UObject* WorldContextObject, double GameTimeSeconds)
+{
+	// One formatter for every page: facts, remembered choices and profile lines all read the same
+	// way, so a player never sees two spellings of "how long ago".
+	const double Now = UTerritoryEvidenceLedgerSubsystem::ResolveCampaignGameTime(WorldContextObject);
+	const double Elapsed = Now > 0.0 && GameTimeSeconds > 0.0 ? Now - GameTimeSeconds : -1.0;
+	if (Elapsed < 0.0)
+	{
+		// A world whose clock has not started cannot say "ago"; it reports the stamp it has.
+		return FText::Format(
+			LOCTEXT("RelativeTimeAtCampaignTime", "at T+{0} s"),
+			FText::AsNumber(FMath::RoundToInt(GameTimeSeconds)));
+	}
+
+	if (Elapsed < 60.0)
+	{
+		return LOCTEXT("RelativeTimeMomentsAgo", "moments ago");
+	}
+
+	if (Elapsed < 3600.0)
+	{
+		return FText::Format(
+			LOCTEXT("RelativeTimeMinutesAgo", "{0} min ago"),
+			FText::AsNumber(FMath::RoundToInt(Elapsed / 60.0)));
+	}
+
+	if (Elapsed < 86400.0)
+	{
+		return FText::Format(
+			LOCTEXT("RelativeTimeHoursAgo", "{0} h ago"),
+			FText::AsNumber(FMath::RoundToInt(Elapsed / 3600.0)));
+	}
+
+	return FText::Format(
+		LOCTEXT("RelativeTimeDaysAgo", "{0} day(s) ago"),
+		FText::AsNumber(FMath::RoundToInt(Elapsed / 86400.0)));
+}
+
 FText UTerritoryRelationshipLibrary::GetSubjectNameText(const UTerritorySubjectRegistry* Registry, const FGuid& SubjectId)
 {
 	if (!SubjectId.IsValid())

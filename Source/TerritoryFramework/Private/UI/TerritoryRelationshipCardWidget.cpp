@@ -39,7 +39,7 @@ void UTerritoryRelationshipCardWidget::NativeOnInitialized()
 
 	if (SelectButton)
 	{
-		SelectButton->OnClicked().AddUObject(this, &UTerritoryRelationshipCardWidget::HandleSelectClicked);
+		SelectButton->OnClicked().AddUObject(this, &UTerritoryRelationshipCardWidget::RequestRelationshipSelection);
 	}
 
 	RefreshCard();
@@ -167,7 +167,7 @@ void UTerritoryRelationshipCardWidget::RefreshCard()
 	}
 }
 
-void UTerritoryRelationshipCardWidget::HandleSelectClicked()
+void UTerritoryRelationshipCardWidget::RequestRelationshipSelection()
 {
 	OnRelationshipSelected.Broadcast(View.SubjectId);
 }
