@@ -42,10 +42,44 @@ public:
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Summary"))
 	static FTerritoryRelationshipSummary GetSummary(const UObject* WorldContextObject);
 
+	/**
+	 * The four counters above the directory: known people, trusted, friendly and rivals.
+	 *
+	 * Known is false on a reader that has not received the standing window, and the chips then
+	 * say so instead of printing zeroes that would read as "nobody".
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Directory Summary"))
+	static FTerritoryRelationshipDirectorySummary BuildDirectorySummary(const UObject* WorldContextObject);
+
+	/**
+	 * What the campaign remembers about one person, newest first, capped by Limit (0 = all).
+	 *
+	 * These are the evidence ledger's own rows, so this is the same record a designer sees in
+	 * the History drawer - not a second memory store and not a summary that could drift from it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Subject Memories"))
+	static TArray<FTerritoryRelationshipMemoryView> BuildSubjectMemories(
+		const UObject* WorldContextObject, const FGuid& SubjectId, int32 Limit);
+
 	/** The campaign faction whose reputation this world tracks, empty when none was chosen. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Subject Faction"))
 	static FGameplayTag GetSubjectFaction(const UObject* WorldContextObject);
+
+	/**
+	 * What this band means for the player, as the project authored it.
+	 *
+	 * Empty when no consequence set is configured or the designer wrote nothing for this band,
+	 * and the page then says so - a band never invents its own consequences.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Consequences"))
+	static TArray<FText> GetBandConsequences(const UObject* WorldContextObject, ETerritoryRelationshipBand Band);
+
+	/** The authored consequence set, or null when the project has not configured one. */
+	static class UTerritoryRelationshipConsequenceSet* GetConsequenceSet(const UObject* WorldContextObject);
 
 	/** Last segment of a gameplay tag, the project's only faction and territory naming. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")

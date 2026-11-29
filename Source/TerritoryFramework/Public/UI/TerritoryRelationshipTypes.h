@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/TerritoryStandingTypes.h"
 #include "GameplayTagContainer.h"
 #include "UObject/ObjectMacros.h"
 
@@ -51,6 +52,41 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipFactionView
 	/** False when the reputation ledger is not available to this reader. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	bool bReputationKnown = false;
+};
+
+/**
+ * How a subject's standing reads on the directory cards.
+ *
+ * The cuts are the page's presentation of one number the campaign already records - not a
+ * second relationship model, and not a gate any gameplay system consults. They exist so a
+ * designer sees the same wording everywhere and Blueprint never hard-codes a threshold.
+ */
+UENUM(BlueprintType)
+enum class ETerritoryRelationshipBand : uint8
+{
+	/** The campaign has never moved this person: "no choices remembered", not "neutral". */
+	Unrecorded UMETA(DisplayName = "Unrecorded"),
+
+	/** The deepest hostility: the campaign's standing is at or below the nemesis cut. */
+	Nemesis UMETA(DisplayName = "Nemesis"),
+
+	/** Standing at or below the hostile cut but above the nemesis cut. */
+	Hostile UMETA(DisplayName = "Hostile"),
+
+	/** Standing below zero but above the hostile cut: they question the player's motives. */
+	Suspicious UMETA(DisplayName = "Suspicious"),
+
+	/** Standing at zero after at least one recorded choice. */
+	Neutral UMETA(DisplayName = "Neutral"),
+
+	/** Standing above zero but below the trusted cut. */
+	Friendly UMETA(DisplayName = "Friendly"),
+
+	/** Standing at or above the trusted cut. */
+	Trusted UMETA(DisplayName = "Trusted"),
+
+	/** Exceptional loyalty: standing at or above the devoted cut. */
+	Devoted UMETA(DisplayName = "Devoted")
 };
 
 /** One subject row on the Dossier's Relationships page: what the campaign recorded about a GUID. */
@@ -110,6 +146,129 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	/** The reason the player's last choice carried, when it had one. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	FText LastStandingReason;
+
+	/**
+	 * Which band the standing falls in, so a card can colour its pill without hard-coding
+	 * thresholds in Blueprint. The bands are the page's reading of one number, not a second
+	 * relationship model: see ETerritoryRelationshipBand for the cuts and why they sit there.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	ETerritoryRelationshipBand Band = ETerritoryRelationshipBand::Unrecorded;
+
+	/** The band's word, ready to print on a pill ("Trusted", "Wary", "Neutral", ...). */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText BandText;
+
+	/** Standing clamped to 0..1 across the band range, for a progress bar. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	float StandingFraction = 0.f;
+
+	/**
+	 * The faction this subject belongs to, from the registry entry. Invalid when no registry
+	 * names the subject, and a card then prints its role line alone.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FGameplayTag FactionTag;
+
+	/** Last segment of the subject's faction tag, for the card's subtitle. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText FactionName;
+
+	/** The campaign's recorded reputation with the subject's faction. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 FactionReputation = 0;
+
+	/** False when diplomacy cannot answer for this faction: the card must not print a zero. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bFactionReputationKnown = false;
+
+	/** The role text authored on the registry entry, empty when none was authored. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText RoleText;
+
+	/**
+	 * The separate axes this person's recorded choices have moved, accumulated from the
+	 * standing window. `Dimensions.bRecorded` is false when no authored choice ever declared
+	 * one, and a detail panel then says the axes are not recorded rather than drawing four
+	 * zeroes that would read as a measured, indifferent character.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FTerritoryStandingDimensions Dimensions;
+};
+
+/** The directory's filter chips, in the order the page shows them. */
+UENUM(BlueprintType)
+enum class ETerritoryRelationshipFilter : uint8
+{
+	/** Everyone the campaign knows. */
+	All,
+
+	/** People whose band reads Friendly or better. */
+	Allies,
+
+	/** People whose band reads Suspicious or worse. */
+	Rivals,
+
+	/** People at the trusted cut or better. */
+	Trusted
+};
+
+/** The four counters above the directory: honest counts of what the page can see. */
+USTRUCT(BlueprintType)
+struct TERRITORYFRAMEWORK_API FTerritoryRelationshipDirectorySummary
+{
+	GENERATED_BODY()
+
+	/** False on a reader that has not received the standing window: the chips say "unknown". */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bKnown = false;
+
+	/** Every subject the campaign holds a fact or a standing for. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 KnownCount = 0;
+
+	/** Subjects at or above the trusted cut. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 TrustedCount = 0;
+
+	/** Subjects above zero and below the trusted cut. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 FriendlyCount = 0;
+
+	/** Subjects below zero, the page's "rivals". */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 RivalCount = 0;
+
+	/** Subjects with a fact but no recorded choice yet. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 UnrecordedCount = 0;
+};
+
+/** One remembered event on a subject's detail panel: a ledger row, read-only. */
+USTRUCT(BlueprintType)
+struct TERRITORYFRAMEWORK_API FTerritoryRelationshipMemoryView
+{
+	GENERATED_BODY()
+
+	/** The evidence tag the campaign recorded, so a designer can trace the row. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FGameplayTag EvidenceTag;
+
+	/** One-line reading of the fact, built by the ledger's own vocabulary. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText Headline;
+
+	/** The fact's weight, 1..1000, as the ledger recorded it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 Weight = 0;
+
+	/** Campaign time of the fact. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	double GameTimeSeconds = 0.0;
+
+	/** That time as "2 hours ago", from the campaign clock the ledger stamps. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	FText RelativeTimeText;
 };
 
 /** Honest counts for the Relationships page header. */

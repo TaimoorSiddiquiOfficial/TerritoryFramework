@@ -41,17 +41,29 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	static FGuid MakeStandingContextId(const FString& Key);
 
-	/** Moves one subject's standing. A repeated context is reported, never applied twice. */
+	/**
+	 * Moves one subject's standing. A repeated context is reported, never applied twice.
+	 *
+	 * DimensionDelta is optional: a choice may move a person's trust without moving the
+	 * headline number, and that is recorded (as a zero-delta change) rather than dropped.
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Territory|Relationships")
-	FTerritoryStandingMutationResult AdjustStanding(const FGuid& SubjectId, int32 Delta, FGuid ContextId, const FText& Reason);
+	FTerritoryStandingMutationResult AdjustStanding(const FGuid& SubjectId, int32 Delta, FGuid ContextId,
+		const FText& Reason, FTerritoryStandingDimensions DimensionDelta);
 
 	/**
-	 * The composed choice a designer authors on a dialogue node: the subject's standing and,
-	 * when a faction is named, that faction's reputation through the diplomacy authority.
+	 * The composed choice a designer authors on a dialogue node: the subject's standing, the
+	 * separate axes the choice moved, and - when a faction is named - that faction's reputation
+	 * through the diplomacy authority.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Territory|Relationships")
 	FTerritoryStandingMutationResult ApplyRelationshipChoice(const FGuid& SubjectId, int32 Delta,
-		FGameplayTag FactionTag, int32 FactionReputationDelta, FGuid ContextId, const FText& Reason);
+		FTerritoryStandingDimensions DimensionDelta, FGameplayTag FactionTag, int32 FactionReputationDelta,
+		FGuid ContextId, const FText& Reason);
+
+	/** The axes this subject's recorded choices have moved, accumulated. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	FTerritoryStandingDimensions GetStandingDimensions(const FGuid& SubjectId) const;
 
 	/** False on a client that has not received the published window: "unknown", not "nobody". */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")

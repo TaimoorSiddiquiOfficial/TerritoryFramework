@@ -13,6 +13,8 @@
 #include "Subsystems/TerritoryRelationshipSubsystem.h"
 #include "Tales/TerritoryStoryConditions.h"
 #include "Tales/TerritoryStoryEvents.h"
+#include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+#include "UI/TerritoryRelationshipLibrary.h"
 #include "Tales/TerritoryTalesUtilities.h"
 
 namespace TerritoryRelationshipTests
@@ -94,7 +96,7 @@ bool FTerritoryStandingChoiceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Nothing has moved this person yet"), Relationships->GetStanding(Subject), 0);
 
 	const FTerritoryStandingMutationResult First = Relationships->AdjustStanding(Subject, 20, FirstChoice,
-		FText::FromString(TEXT("Kept their word")));
+		FText::FromString(TEXT("Kept their word")), FTerritoryStandingDimensions());
 	TestTrue(TEXT("The first choice is accepted"), First.bSuccess);
 	TestFalse(TEXT("The first choice is not a repeat"), First.bAlreadyApplied);
 	TestEqual(TEXT("Standing moved by the choice"), Relationships->GetStanding(Subject), 20);
@@ -107,7 +109,7 @@ bool FTerritoryStandingChoiceTest::RunTest(const FString& Parameters)
 
 	// The same choice replayed (a save restore, a re-fired dialogue node) must not move again.
 	const FTerritoryStandingMutationResult Repeat = Relationships->AdjustStanding(Subject, 20, FirstChoice,
-		FText::FromString(TEXT("Kept their word")));
+		FText::FromString(TEXT("Kept their word")), FTerritoryStandingDimensions());
 	TestTrue(TEXT("A repeat is reported as already applied"), Repeat.bAlreadyApplied);
 	TestEqual(TEXT("A repeat does not move standing"), Relationships->GetStanding(Subject), 20);
 	TestEqual(TEXT("A repeat records no second change"), Relationships->GetRecordedChangeCount(), 1);
@@ -115,15 +117,15 @@ bool FTerritoryStandingChoiceTest::RunTest(const FString& Parameters)
 	// A genuinely different choice counts, and a negative one moves the other way.
 	const FGuid SecondChoice = UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("TestChoice|Second"));
 	TestTrue(TEXT("A second choice is accepted"),
-		Relationships->AdjustStanding(Subject, -5, SecondChoice, FText::GetEmpty()).bSuccess);
+		Relationships->AdjustStanding(Subject, -5, SecondChoice, FText::GetEmpty(), FTerritoryStandingDimensions()).bSuccess);
 	TestEqual(TEXT("The second choice moved standing back"), Relationships->GetStanding(Subject), 15);
 	TestEqual(TEXT("Two changes are on the record"), Relationships->GetRecordedChangeCount(), 2);
 
 	// Guards that keep a broken call from inventing a person.
 	TestFalse(TEXT("A change with no subject is refused"),
-		Relationships->AdjustStanding(FGuid(), 10, FGuid::NewGuid(), FText::GetEmpty()).bSuccess);
+		Relationships->AdjustStanding(FGuid(), 10, FGuid::NewGuid(), FText::GetEmpty(), FTerritoryStandingDimensions()).bSuccess);
 	TestFalse(TEXT("A change of zero is refused"),
-		Relationships->AdjustStanding(Subject, 0, FGuid::NewGuid(), FText::GetEmpty()).bSuccess);
+		Relationships->AdjustStanding(Subject, 0, FGuid::NewGuid(), FText::GetEmpty(), FTerritoryStandingDimensions()).bSuccess);
 
 	return true;
 }
@@ -156,12 +158,12 @@ bool FTerritoryStandingClampTest::RunTest(const FString& Parameters)
 	const FGuid Subject = TerritoryRelationshipTests::MakeSubject(TEXT("Clamped"));
 	TestTrue(TEXT("A large gain is accepted"),
 		Relationships->AdjustStanding(Subject, 100, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Clamp|One")),
-			FText::GetEmpty()).bSuccess);
+			FText::GetEmpty(), FTerritoryStandingDimensions()).bSuccess);
 	TestEqual(TEXT("Standing stops at the configured limit"), Relationships->GetStanding(Subject), 25);
 
 	const FTerritoryStandingMutationResult Refused =
 		Relationships->AdjustStanding(Subject, 10, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Clamp|Two")),
-			FText::GetEmpty());
+			FText::GetEmpty(), FTerritoryStandingDimensions());
 	TestFalse(TEXT("A change with no room left is refused"), Refused.bSuccess);
 	TestTrue(TEXT("The refusal says why"), Refused.FailureReason.ToString().Contains(TEXT("limit")));
 	TestEqual(TEXT("The refusal recorded nothing"), Relationships->GetRecordedChangeCount(), 1);
@@ -198,9 +200,9 @@ bool FTerritoryStandingPersistenceTest::RunTest(const FString& Parameters)
 			return false;
 		}
 
-		Relationships->AdjustStanding(SubjectA, 12, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A1")), FText::FromString(TEXT("Helped")));
-		Relationships->AdjustStanding(SubjectA, 3, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A2")), FText::FromString(TEXT("Helped again")));
-		Relationships->AdjustStanding(SubjectB, -8, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|B1")), FText::FromString(TEXT("Robbed")));
+		Relationships->AdjustStanding(SubjectA, 12, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A1")), FText::FromString(TEXT("Helped")), FTerritoryStandingDimensions());
+		Relationships->AdjustStanding(SubjectA, 3, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A2")), FText::FromString(TEXT("Helped again")), FTerritoryStandingDimensions());
+		Relationships->AdjustStanding(SubjectB, -8, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|B1")), FText::FromString(TEXT("Robbed")), FTerritoryStandingDimensions());
 
 		SavedState = Relationships->GetPersistentState();
 		TestEqual(TEXT("Three changes were recorded"), SavedState.Num(), 3);
@@ -241,7 +243,7 @@ bool FTerritoryStandingPersistenceTest::RunTest(const FString& Parameters)
 	// A restored choice context is still a guard: the same choice cannot be applied twice
 	// just because the campaign was reloaded.
 	const FTerritoryStandingMutationResult Replayed =
-		Restored->AdjustStanding(SubjectA, 12, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A1")), FText::GetEmpty());
+		Restored->AdjustStanding(SubjectA, 12, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Save|A1")), FText::GetEmpty(), FTerritoryStandingDimensions());
 	TestTrue(TEXT("A restored context is a repeat"), Replayed.bAlreadyApplied);
 	TestEqual(TEXT("The repeat did not move standing"), Restored->GetStanding(SubjectA), 15);
 
@@ -277,7 +279,7 @@ bool FTerritoryStandingAuthorityTest::RunTest(const FString& Parameters)
 
 	const FTerritoryStandingMutationResult Result = Relationships->AdjustStanding(
 		TerritoryRelationshipTests::MakeSubject(TEXT("Client")), 25,
-		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Client|Choice")), FText::GetEmpty());
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Client|Choice")), FText::GetEmpty(), FTerritoryStandingDimensions());
 
 	TestFalse(TEXT("A client cannot move standing"), Result.bSuccess);
 	TestFalse(TEXT("The refusal explains itself"), Result.FailureReason.IsEmpty());
@@ -481,6 +483,178 @@ bool FTerritoryRelationshipSubjectAssetTest::RunTest(const FString& Parameters)
 	Stranger->Value = 10;
 	TestFalse(TEXT("A condition for a character with no standing does not pass"),
 		Stranger->CheckConditionInContext(nullptr, nullptr, nullptr));
+
+	return true;
+}
+
+/**
+ * The axes stay separate from the headline number: a choice can raise respect without moving
+ * standing, the dimensions survive a save, and a page must be able to tell "never measured"
+ * from "measured at zero".
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryStandingDimensionsStaySeparateTest,
+	"TerritoryFramework.Relationships.Standing.DimensionsStaySeparate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryStandingDimensionsStaySeparateTest::RunTest(const FString& Parameters)
+{
+	FWorldContext Context;
+	UWorld* World = TerritoryRelationshipTests::CreateStartedWorld(Context, false);
+	if (!TestNotNull(TEXT("A server world can be created"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipTests::GetRelationships(World);
+	if (!TestNotNull(TEXT("The world has a relationship authority"), Relationships))
+	{
+		return false;
+	}
+
+	const FGuid Subject = TerritoryRelationshipTests::MakeSubject(TEXT("Dimensions"));
+
+	// A choice that only moves an axis is a real memory, and it must not be thrown away for
+	// having a zero headline delta.
+	FTerritoryStandingDimensions RespectOnly;
+	RespectOnly.Respect = 20;
+	RespectOnly.bRecorded = true;
+
+	const FTerritoryStandingMutationResult AxisOnly = Relationships->AdjustStanding(Subject, 0,
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Dimensions|RespectOnly")),
+		FText::FromString(TEXT("Won the fight they watched")), RespectOnly);
+	TestTrue(TEXT("A choice that only moves an axis is accepted"), AxisOnly.bSuccess);
+	TestEqual(TEXT("The headline standing did not move"), Relationships->GetStanding(Subject), 0);
+	TestEqual(TEXT("The axis recorded the change"), Relationships->GetStandingDimensions(Subject).Respect, 20);
+	TestTrue(TEXT("The dimensions report themselves as recorded"), Relationships->GetStandingDimensions(Subject).bRecorded);
+	TestEqual(TEXT("The change is on the record"), Relationships->GetRecordedChangeCount(), 1);
+
+	// The old guard still holds: nothing moved and nothing recorded.
+	TestFalse(TEXT("A change with no delta and no axis is refused"),
+		Relationships->AdjustStanding(Subject, 0, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Dimensions|Nothing")),
+			FText::GetEmpty(), FTerritoryStandingDimensions()).bSuccess);
+
+	// A later choice can move both, and the earlier axis survives.
+	FTerritoryStandingDimensions Both;
+	Both.Trust = 10;
+	Both.bRecorded = true;
+
+	const FTerritoryStandingMutationResult Combined = Relationships->AdjustStanding(Subject, 30,
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Dimensions|Combined")),
+		FText::FromString(TEXT("Kept their word")), Both);
+	TestTrue(TEXT("A choice that moves standing and an axis is accepted"), Combined.bSuccess);
+	TestEqual(TEXT("Standing moved"), Relationships->GetStanding(Subject), 30);
+	TestEqual(TEXT("Trust moved with it"), Relationships->GetStandingDimensions(Subject).Trust, 10);
+	TestEqual(TEXT("The earlier axis is kept"), Relationships->GetStandingDimensions(Subject).Respect, 20);
+	TestEqual(TEXT("Two changes are on the record"), Relationships->GetRecordedChangeCount(), 2);
+
+	// The window is the only record, so a restored campaign must read the same axes.
+	const TArray<FTerritoryStandingChange> Window = Relationships->GetPersistentState();
+	FWorldContext RestoredContext;
+	UWorld* RestoredWorld = TerritoryRelationshipTests::CreateStartedWorld(RestoredContext, false);
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(RestoredWorld, RestoredContext); };
+
+	UTerritoryRelationshipSubsystem* Restored = TerritoryRelationshipTests::GetRelationships(RestoredWorld);
+	if (!TestNotNull(TEXT("A restored world has a relationship authority"), Restored))
+	{
+		return false;
+	}
+
+	Restored->RestorePersistentState(Window);
+	const FTerritoryStandingDimensions RestoredDimensions = Restored->GetStandingDimensions(Subject);
+	TestEqual(TEXT("Restore keeps trust"), RestoredDimensions.Trust, 10);
+	TestEqual(TEXT("Restore keeps respect"), RestoredDimensions.Respect, 20);
+	TestTrue(TEXT("Restore keeps the recorded flag"), RestoredDimensions.bRecorded);
+	TestEqual(TEXT("Restore keeps the headline standing"), Restored->GetStanding(Subject), 30);
+
+	return true;
+}
+
+/**
+ * The directory read model: the counters a designer sees above the list, and the memories the
+ * detail panel lists. Both are readings of the ledger, so they must not invent rows and must
+ * say "unknown" instead of zero when the reader has not received the window.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryRelationshipDirectoryReadModelTest,
+	"TerritoryFramework.Relationships.ReadModel.DirectoryCountsAndMemories",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryRelationshipDirectoryReadModelTest::RunTest(const FString& Parameters)
+{
+	FWorldContext Context;
+	UWorld* World = TerritoryRelationshipTests::CreateStartedWorld(Context, false);
+	if (!TestNotNull(TEXT("A server world can be created"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryEvidenceLedgerSubsystem* Ledger = World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>();
+	UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipTests::GetRelationships(World);
+	if (!TestNotNull(TEXT("The world has an evidence ledger"), Ledger)
+		|| !TestNotNull(TEXT("The world has a relationship authority"), Relationships))
+	{
+		return false;
+	}
+
+	const FGuid Trusted = TerritoryRelationshipTests::MakeSubject(TEXT("ReadModel|Trusted"));
+	const FGuid Rival = TerritoryRelationshipTests::MakeSubject(TEXT("ReadModel|Rival"));
+	const FGuid Stranger = TerritoryRelationshipTests::MakeSubject(TEXT("ReadModel|Stranger"));
+
+	const FGameplayTag FactTag = FGameplayTag::RequestGameplayTag(TEXT("Territory.Evidence.Tales.DialogueCompleted"));
+	TestTrue(TEXT("The evidence tag exists"), FactTag.IsValid());
+
+	// Two facts for the trusted character, one for the rival, one for the stranger who has no
+	// recorded choice at all.
+	TestTrue(TEXT("First fact recorded"), Ledger->RecordEvidence(FactTag, Trusted, FGameplayTag(), FGameplayTag(),
+		FGuid::NewGuid(), 10).bSuccess);
+	TestTrue(TEXT("Second fact recorded"), Ledger->RecordEvidence(FactTag, Trusted, FGameplayTag(), FGameplayTag(),
+		FGuid::NewGuid(), 20).bSuccess);
+	TestTrue(TEXT("Rival fact recorded"), Ledger->RecordEvidence(FactTag, Rival, FGameplayTag(), FGameplayTag(),
+		FGuid::NewGuid(), 10).bSuccess);
+	TestTrue(TEXT("Stranger fact recorded"), Ledger->RecordEvidence(FactTag, Stranger, FGameplayTag(), FGameplayTag(),
+		FGuid::NewGuid(), 10).bSuccess);
+
+	TestTrue(TEXT("The trusted choice is accepted"), Relationships->AdjustStanding(Trusted, 60,
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("ReadModel|TrustedChoice")),
+		FText::FromString(TEXT("Helped the watch")), FTerritoryStandingDimensions()).bSuccess);
+	TestTrue(TEXT("The hostile choice is accepted"), Relationships->AdjustStanding(Rival, -20,
+		UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("ReadModel|RivalChoice")),
+		FText::FromString(TEXT("Robbed the stall")), FTerritoryStandingDimensions()).bSuccess);
+
+	const FTerritoryRelationshipDirectorySummary Summary =
+		UTerritoryRelationshipLibrary::BuildDirectorySummary(World);
+	TestTrue(TEXT("The reader can answer"), Summary.bKnown);
+	TestEqual(TEXT("Three people are known"), Summary.KnownCount, 3);
+	TestEqual(TEXT("One of them is at the trusted cut"), Summary.TrustedCount, 1);
+	TestEqual(TEXT("Nobody friendly yet"), Summary.FriendlyCount, 0);
+	TestEqual(TEXT("One of them is a rival"), Summary.RivalCount, 1);
+	TestEqual(TEXT("One has facts but no recorded choice"), Summary.UnrecordedCount, 1);
+
+	const TArray<FTerritoryRelationshipSubjectView> Rows = UTerritoryRelationshipLibrary::BuildSubjectRows(World);
+	TestEqual(TEXT("One row per person"), Rows.Num(), 3);
+	for (const FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		TestFalse(TEXT("Every row carries the band's word"), Row.BandText.IsEmpty());
+		TestTrue(TEXT("Every row's bar is inside 0..1"), Row.StandingFraction >= 0.f && Row.StandingFraction <= 1.f);
+	}
+
+	// The memories are the ledger's own rows, newest first, with a relative stamp.
+	const TArray<FTerritoryRelationshipMemoryView> Memories =
+		UTerritoryRelationshipLibrary::BuildSubjectMemories(World, Trusted, 0);
+	TestEqual(TEXT("Both facts about the trusted character are listed"), Memories.Num(), 2);
+	for (const FTerritoryRelationshipMemoryView& Memory : Memories)
+	{
+		TestFalse(TEXT("A memory has a headline"), Memory.Headline.IsEmpty());
+		TestFalse(TEXT("A memory has a relative stamp"), Memory.RelativeTimeText.IsEmpty());
+	}
+	if (Memories.Num() == 2)
+	{
+		TestTrue(TEXT("The newest memory is listed first"), Memories[0].GameTimeSeconds >= Memories[1].GameTimeSeconds);
+	}
+
+	TestEqual(TEXT("A person with no fact has no memories"),
+		UTerritoryRelationshipLibrary::BuildSubjectMemories(World, FGuid::NewGuid(), 0).Num(), 0);
 
 	return true;
 }

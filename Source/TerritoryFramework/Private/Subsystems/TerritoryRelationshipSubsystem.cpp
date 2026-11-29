@@ -85,7 +85,7 @@ bool UTerritoryRelationshipSubsystem::HasContextBeenApplied(const FGuid& Subject
 }
 
 FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding(const FGuid& SubjectId, int32 Delta,
-	FGuid ContextId, const FText& Reason)
+	FGuid ContextId, const FText& Reason, FTerritoryStandingDimensions DimensionDelta)
 {
 	FTerritoryStandingMutationResult Result;
 
@@ -103,7 +103,10 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 		return Result;
 	}
 
-	if (Delta == 0)
+	// A choice that moves nothing records nothing; a choice that moves an axis without moving
+	// the headline number is a real memory ("she respects you more, but does not trust you
+	// further yet"), so it is written as a zero-delta change.
+	if (Delta == 0 && !DimensionDelta.bRecorded)
 	{
 		Result.FailureReason = NSLOCTEXT("TerritoryRelationships", "NoChange",
 			"A standing change of zero records nothing.");
@@ -133,7 +136,7 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 
 	const int32 TargetStanding = FMath::Clamp(CurrentStanding + Delta, -MaximumStanding, MaximumStanding);
 	const int32 AppliedDelta = TargetStanding - CurrentStanding;
-	if (AppliedDelta == 0)
+	if (AppliedDelta == 0 && !DimensionDelta.bRecorded)
 	{
 		Result.FailureReason = FText::Format(NSLOCTEXT("TerritoryRelationships", "AtLimit",
 			"Standing for this character is already at its limit ({0})."),
@@ -148,6 +151,7 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 	Change.ContextId = ContextId;
 	Change.GameTimeSeconds = GetCampaignGameTime();
 	Change.Reason = Reason;
+	Change.DimensionDelta = DimensionDelta;
 	Changes.Add(Change);
 	++RecordedChanges;
 
@@ -159,6 +163,7 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 	Entry.ChangeCount += 1;
 	Entry.LastChangeGameTimeSeconds = Change.GameTimeSeconds;
 	Entry.LastReason = Change.Reason;
+	Entry.Dimensions.Accumulate(DimensionDelta);
 
 	EnforceRetention();
 
@@ -174,9 +179,10 @@ FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::AdjustStanding
 }
 
 FTerritoryStandingMutationResult UTerritoryRelationshipSubsystem::ApplyRelationshipChoice(const FGuid& SubjectId,
-	int32 Delta, FGameplayTag FactionTag, int32 FactionReputationDelta, FGuid ContextId, const FText& Reason)
+	int32 Delta, FTerritoryStandingDimensions DimensionDelta, FGameplayTag FactionTag, int32 FactionReputationDelta,
+	FGuid ContextId, const FText& Reason)
 {
-	FTerritoryStandingMutationResult Result = AdjustStanding(SubjectId, Delta, ContextId, Reason);
+	FTerritoryStandingMutationResult Result = AdjustStanding(SubjectId, Delta, ContextId, Reason, DimensionDelta);
 	if (!Result.bSuccess)
 	{
 		return Result;
@@ -294,7 +300,17 @@ void UTerritoryRelationshipSubsystem::RebuildEntries()
 		Entry.ChangeCount += 1;
 		Entry.LastChangeGameTimeSeconds = Change.GameTimeSeconds;
 		Entry.LastReason = Change.Reason;
+
+		// Dimensions are rebuilt from the same rows, so a restored campaign reads the same
+		// axes a live session would: the window is the only record, there is no second copy.
+		Entry.Dimensions.Accumulate(Change.DimensionDelta);
 	}
+}
+
+FTerritoryStandingDimensions UTerritoryRelationshipSubsystem::GetStandingDimensions(const FGuid& SubjectId) const
+{
+	const int32 EntryIndex = FindEntryIndex(SubjectId);
+	return EntryIndex == INDEX_NONE ? FTerritoryStandingDimensions() : Entries[EntryIndex].Dimensions;
 }
 
 UTerritoryDiplomacySubsystem* UTerritoryRelationshipSubsystem::GetDiplomacy() const

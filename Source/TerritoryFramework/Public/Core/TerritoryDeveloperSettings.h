@@ -401,6 +401,17 @@ public:
 	TSoftObjectPtr<UTerritorySubjectRegistry> SubjectRegistry;
 
 	/**
+	 * Optional: what each relationship band means for the player, in the project's own words.
+	 *
+	 * The Dossier's relationships page prints these lines under a character's band. They describe
+	 * gameplay that other systems own; the set never grants anything. Without one the page says
+	 * that no consequences are authored instead of inventing them.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category = "Territory|UI|Relationships",
+		meta = (DisplayName = "Relationship Consequence Set"))
+	TSoftObjectPtr<class UTerritoryRelationshipConsequenceSet> RelationshipConsequences;
+
+	/**
 	 * Multiplies Territory text sizes after the Narrative CommonUI style is applied.
 	 * Easy example: keep 1.0 for the compact Command Center, or use 1.25 when the
 	 * game is played from a television and the same text needs to be easier to read.

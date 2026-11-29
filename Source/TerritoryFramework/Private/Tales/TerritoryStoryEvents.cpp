@@ -823,8 +823,18 @@ void UTerritoryRelationshipChoiceEvent::ExecuteEventInContext(APawn* Target, APl
 
 	const FGuid ContextId = ResolveContextId(CampaignTimeSeconds);
 	const FGuid CharacterId = ResolveSubjectId();
+
+	// The axes are only marked as recorded when the designer actually authored one, so a page
+	// can tell "this character has been measured on trust" from "nobody ever declared it".
+	FTerritoryStandingDimensions Dimensions;
+	Dimensions.Trust = TrustDelta;
+	Dimensions.Respect = RespectDelta;
+	Dimensions.Fear = FearDelta;
+	Dimensions.Affinity = AffinityDelta;
+	Dimensions.bRecorded = TrustDelta != 0 || RespectDelta != 0 || FearDelta != 0 || AffinityDelta != 0;
+
 	const FTerritoryStandingMutationResult Result = Relationships->ApplyRelationshipChoice(
-		CharacterId, StandingDelta, FactionTag, FactionReputationDelta, ContextId, Reason);
+		CharacterId, StandingDelta, Dimensions, FactionTag, FactionReputationDelta, ContextId, Reason);
 
 	if (!Result.bSuccess)
 	{
@@ -843,11 +853,16 @@ void UTerritoryRelationshipChoiceEvent::ExecuteEventInContext(APawn* Target, APl
 FString UTerritoryRelationshipChoiceEvent::GetGraphDisplayText_Implementation()
 {
 	const FGuid CharacterId = ResolveSubjectId();
-	return FString::Printf(TEXT("Relationship: %s %s%d standing (%s)"),
+	const bool bHasAxes = TrustDelta != 0 || RespectDelta != 0 || FearDelta != 0 || AffinityDelta != 0;
+	return FString::Printf(TEXT("Relationship: %s %s%d standing (%s%s)"),
 		CharacterId.IsValid() ? *CharacterId.ToString(EGuidFormats::Short) : TEXT("(no character)"),
 		StandingDelta >= 0 ? TEXT("+") : TEXT(""),
 		StandingDelta,
 		FactionTag.IsValid()
 			? *FString::Printf(TEXT("and %s reputation %+d"), *FactionTag.ToString(), FactionReputationDelta)
-			: TEXT("character only"));
+			: TEXT("character only"),
+		bHasAxes
+			? *FString::Printf(TEXT("; trust %+d respect %+d fear %+d affinity %+d"),
+				TrustDelta, RespectDelta, FearDelta, AffinityDelta)
+			: TEXT(""));
 }

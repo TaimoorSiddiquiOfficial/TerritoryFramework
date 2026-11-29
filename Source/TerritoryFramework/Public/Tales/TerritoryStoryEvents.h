@@ -520,6 +520,30 @@ public:
 		meta=(ToolTip="Example: Kept their word about the missing shipment."))
 	FText Reason;
 
+	/** How much the character's trust moves. The axes stay separate on purpose. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-100", ClampMax="100",
+			ToolTip="Example: +15 when the player keeps a promise. Trust is belief in intent; it moves on its own, not with respect or fear."))
+	int32 TrustDelta = 0;
+
+	/** How much the character's respect moves: recognition of strength and decisions. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-100", ClampMax="100",
+			ToolTip="Example: +20 when the player wins a fight the character watched. A character can respect somebody they do not trust."))
+	int32 RespectDelta = 0;
+
+	/** How much the character's fear moves: intimidation by what the player has done. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-100", ClampMax="100",
+			ToolTip="Example: +25 when the player kills in front of them. Fear is not the same axis as hostility."))
+	int32 FearDelta = 0;
+
+	/** How much the character's affinity moves: personal warmth rather than judgement. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Territory Event",
+		meta=(ClampMin="-100", ClampMax="100",
+			ToolTip="Example: +10 after a personal conversation. Affinity is the relationship the character feels, not the service rendered."))
+	int32 AffinityDelta = 0;
+
 	/**
 	 * When true this event can only ever move the standing once per campaign. When false
 	 * (default) every occurrence counts, which is what a repeatable choice needs.

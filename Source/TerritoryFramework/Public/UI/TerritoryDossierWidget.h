@@ -354,6 +354,88 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UVerticalBox> RelationshipsEntries;
 
+	/**
+	 * Optional filter chips above the directory, in filter order (All, Allies, Rivals, Trusted).
+	 *
+	 * The page binds whichever of them a designer authored; a chip with no binding is simply
+	 * not offered, so a smaller layout can drop filters without breaking the page.
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelFilterAll;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelFilterAllies;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelFilterRivals;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelFilterTrusted;
+
+	/** Optional directory box: one relationship card per known person, filtered by the chips. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UWrapBox> RelationshipsDirectoryBox;
+
+	/** Optional line beside the directory: how many people the filter is showing. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelationshipsDirectoryProgressText;
+
+	/** Optional detail panel: everything the campaign remembers about the selected person. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> RelationshipsDetailPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UImage> RelDetailPortrait;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailNameText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailRoleText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailBandText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailStandingText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UProgressBar> RelDetailStandingBar;
+
+	/** One row per recorded dimension; a dimension nobody has moved reads as not recorded. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> RelDetailDimensionsBox;
+
+	/** The ledger's own rows for this person, newest first. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> RelDetailMemoriesBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailMemoriesEmptyText;
+
+	/** What this band means for the player, as authored; empty when the project wrote none. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> RelDetailConsequencesBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailFactionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelDetailBack;
+
+	/** Card class the directory spawns. Falls back to the authored demo card when unset. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
+	TSubclassOf<class UTerritoryRelationshipCardWidget> RelationshipCardWidgetClass;
+
+	/** The person the detail panel is showing; an invalid id means "nothing selected yet". */
+	FGuid SelectedRelationshipSubject;
+
+	/** Which chip is on. All by default, so the page always shows the whole directory. */
+	ETerritoryRelationshipFilter RelationshipsFilter = ETerritoryRelationshipFilter::All;
+
+	/** Strong references to the cards the directory spawned, so a refresh can rebind them. */
+	TArray<TObjectPtr<class UTerritoryRelationshipCardWidget>> RelationshipCards;
+
 	/** Optional summary line above the relationship rows. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelationshipsProgressText;
@@ -538,6 +620,26 @@ private:
 	 * because those are the numbers some system actually owns.
 	 */
 	void FillRelationshipsList();
+
+	/**
+	 * Refreshes the NPC Relationships page: the directory cards, the filter chips' labels and the
+	 * detail panel. A shell with no card box keeps its flat list, so both layouts stay valid.
+	 */
+	void RefreshRelationshipsPage();
+
+	/** The directory's filtered view of the read model, in the order the page shows it. */
+	TArray<FTerritoryRelationshipSubjectView> FilterRelationshipRows(
+		const TArray<FTerritoryRelationshipSubjectView>& Rows) const;
+
+	/** Wires one filter chip: its label comes from C++ so the page is localised in one place. */
+	void BindRelationshipFilterButton(UNarrativeCommonButtonBase* Button, ETerritoryRelationshipFilter Filter);
+
+	void HandleRelationshipFilterClicked(ETerritoryRelationshipFilter Filter);
+	void HandleRelationshipCardSelected(FGuid SubjectId);
+	void HandleRelationshipDetailBackClicked();
+
+	/** Draws the detail panel for the selected person; hides it when nothing is selected. */
+	void RefreshRelationshipDetail();
 
 	/**
 	 * Builds the relationship rows into one column, at most Limit rows (0 means every row).

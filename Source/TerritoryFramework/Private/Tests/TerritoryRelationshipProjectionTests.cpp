@@ -132,7 +132,8 @@ bool FTFRelationshipStandingProjectionTest::RunTest(const FString& Parameters)
 	const FGuid Subject = FGuid::NewDeterministicGuid(TEXT("TerritoryFramework.Test.StandingSubject"));
 	const FTerritoryStandingMutationResult First = Relationships->AdjustStanding(
 		Subject, 25, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("ProjectionFirst")),
-		NSLOCTEXT("TerritoryTests", "ProjectionFirstReason", "The player kept their word."));
+		NSLOCTEXT("TerritoryTests", "ProjectionFirstReason", "The player kept their word."),
+		FTerritoryStandingDimensions());
 	TestTrue(TEXT("The choice commits on the server"), First.bSuccess);
 	TestEqual(TEXT("A committed choice reaches the replicated read model"),
 		State->GetRelationshipStandings().Num(), 1);
@@ -155,7 +156,8 @@ bool FTFRelationshipStandingProjectionTest::RunTest(const FString& Parameters)
 	// A second choice proves the live path keeps working after a publish.
 	const FTerritoryStandingMutationResult Second = Relationships->AdjustStanding(
 		Subject, -5, UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("ProjectionSecond")),
-		NSLOCTEXT("TerritoryTests", "ProjectionSecondReason", "The player walked away."));
+		NSLOCTEXT("TerritoryTests", "ProjectionSecondReason", "The player walked away."),
+		FTerritoryStandingDimensions());
 	TestTrue(TEXT("A second choice commits"), Second.bSuccess);
 	TestEqual(TEXT("Every committed choice is pushed live"), State->GetRelationshipStandings().Num(), 2);
 	// One row, from the explicit publish before the second choice: neither the live push nor

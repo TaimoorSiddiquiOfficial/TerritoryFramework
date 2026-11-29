@@ -8,7 +8,9 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/TileView.h"
+#include "Components/ProgressBar.h"
 #include "Components/VerticalBox.h"
+#include "Components/WrapBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Subsystems/TerritoryAchievementSubsystem.h"
 #include "Subsystems/TerritoryCollectibleSubsystem.h"
@@ -17,6 +19,7 @@
 #include "UI/TerritoryAchievementTileWidget.h"
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
+#include "UI/TerritoryRelationshipCardWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryUITheme.h"
 #include "Engine/GameViewportClient.h"
@@ -273,6 +276,16 @@ void UTerritoryDossierWidget::BuildNativeLayout()
 	// The dashboard's own affordances. Each one is a real action on this screen: the two "view
 	// all" buttons switch the drawer, and load-more extends the list rather than pretending a
 	// capped list is the whole ledger.
+	BindRelationshipFilterButton(Btn_RelFilterAll, ETerritoryRelationshipFilter::All);
+	BindRelationshipFilterButton(Btn_RelFilterAllies, ETerritoryRelationshipFilter::Allies);
+	BindRelationshipFilterButton(Btn_RelFilterRivals, ETerritoryRelationshipFilter::Rivals);
+	BindRelationshipFilterButton(Btn_RelFilterTrusted, ETerritoryRelationshipFilter::Trusted);
+	if (Btn_RelDetailBack)
+	{
+		Btn_RelDetailBack->SetButtonText(LOCTEXT("RelationshipDetailBack", "Back to the directory"));
+		Btn_RelDetailBack->OnClicked().AddUObject(this, &UTerritoryDossierWidget::HandleRelationshipDetailBackClicked);
+		BoundActionButtons.Add(Btn_RelDetailBack);
+	}
 	BindActionButton(Btn_RelationshipsViewAll, LOCTEXT("DossierViewAllRelationships", "View all"),
 		&UTerritoryDossierWidget::HandleRelationshipsTabClicked);
 	BindActionButton(Btn_AchievementsViewAll, LOCTEXT("DossierViewAllAchievements", "View all achievements"),
@@ -1028,6 +1041,9 @@ void UTerritoryDossierWidget::RefreshDossier()
 	FillCollectiblesGrid();
 	FillAchievementsGrid();
 	FillRelationshipsList();
+	// The relationships page is both a directory of cards and, on an older shell, a flat list.
+	// Refreshing it here keeps the chips, the cards and the detail panel in step with the ledger.
+	RefreshRelationshipsPage();
 	FillLoreList();
 	RefreshDashboardPreviews();
 }
@@ -1337,6 +1353,331 @@ void UTerritoryDossierWidget::FillRelationshipRows(UVerticalBox* Target, int32 L
 		RelationshipsPlaceholderText->SetVisibility(RowCount > 0
 			? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	}
+}
+
+void UTerritoryDossierWidget::BindRelationshipFilterButton(UNarrativeCommonButtonBase* Button, ETerritoryRelationshipFilter Filter)
+{
+	if (!Button)
+	{
+		return;
+	}
+
+	const FText Label = Filter == ETerritoryRelationshipFilter::All
+		? LOCTEXT("RelationshipFilterAll", "All")
+		: Filter == ETerritoryRelationshipFilter::Allies
+			? LOCTEXT("RelationshipFilterAllies", "Allies")
+			: Filter == ETerritoryRelationshipFilter::Rivals
+				? LOCTEXT("RelationshipFilterRivals", "Rivals")
+				: LOCTEXT("RelationshipFilterTrusted", "Trusted");
+
+	Button->SetButtonText(Label);
+
+	// A weak lambda keeps the chip safe if the page outlives it, and the filter travels with the
+	// binding instead of being read from a shared index later.
+	Button->OnClicked().AddWeakLambda(this, [this, Filter]() { HandleRelationshipFilterClicked(Filter); });
+}
+
+TArray<FTerritoryRelationshipSubjectView> UTerritoryDossierWidget::FilterRelationshipRows(
+	const TArray<FTerritoryRelationshipSubjectView>& Rows) const
+{
+	if (RelationshipsFilter == ETerritoryRelationshipFilter::All)
+	{
+		return Rows;
+	}
+
+	TArray<FTerritoryRelationshipSubjectView> Filtered;
+	for (const FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		// The chips read the same derived band the cards print, so a filter can never disagree
+		// with the pill on the card it just kept.
+		const bool bAllied = Row.Band == ETerritoryRelationshipBand::Friendly
+			|| Row.Band == ETerritoryRelationshipBand::Trusted
+			|| Row.Band == ETerritoryRelationshipBand::Devoted;
+		const bool bRival = Row.Band == ETerritoryRelationshipBand::Suspicious
+			|| Row.Band == ETerritoryRelationshipBand::Hostile
+			|| Row.Band == ETerritoryRelationshipBand::Nemesis;
+		const bool bTrusted = Row.Band == ETerritoryRelationshipBand::Trusted
+			|| Row.Band == ETerritoryRelationshipBand::Devoted;
+
+		const bool bKeep =
+			(RelationshipsFilter == ETerritoryRelationshipFilter::Allies && bAllied)
+			|| (RelationshipsFilter == ETerritoryRelationshipFilter::Rivals && bRival)
+			|| (RelationshipsFilter == ETerritoryRelationshipFilter::Trusted && bTrusted);
+
+		if (bKeep)
+		{
+			Filtered.Add(Row);
+		}
+	}
+
+	return Filtered;
+}
+
+void UTerritoryDossierWidget::RefreshRelationshipsPage()
+{
+	const TArray<FTerritoryRelationshipSubjectView> AllRows = UTerritoryRelationshipLibrary::BuildSubjectRows(this);
+	const TArray<FTerritoryRelationshipSubjectView> Rows = FilterRelationshipRows(AllRows);
+
+	if (RelationshipsDirectoryProgressText)
+	{
+		RelationshipsDirectoryProgressText->SetText(FText::Format(
+			LOCTEXT("RelationshipDirectoryShown", "{0} of {1} known person(s) shown"),
+			FText::AsNumber(Rows.Num()), FText::AsNumber(AllRows.Num())));
+	}
+
+	if (RelationshipsDirectoryBox)
+	{
+		RelationshipsDirectoryBox->ClearChildren();
+		RelationshipCards.Reset();
+
+		TSubclassOf<UTerritoryRelationshipCardWidget> CardClass = RelationshipCardWidgetClass;
+		if (!CardClass)
+		{
+			CardClass = LoadClass<UTerritoryRelationshipCardWidget>(nullptr,
+				TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipCard.WBP_RelationshipCard_C"));
+		}
+
+		if (CardClass)
+		{
+			APlayerController* OwningPlayer = GetOwningPlayer();
+			for (const FTerritoryRelationshipSubjectView& Row : Rows)
+			{
+				// Every other row on this screen is created for the owning player; when a menu is
+				// previewed without one, the card is simply skipped rather than parented to nothing.
+				UTerritoryRelationshipCardWidget* Card = OwningPlayer
+					? CreateWidget<UTerritoryRelationshipCardWidget>(OwningPlayer, CardClass)
+					: nullptr;
+				if (!Card)
+				{
+					continue;
+				}
+
+				Card->InitializeRelationshipCard(Row);
+				Card->OnRelationshipSelected.AddUniqueDynamic(this, &UTerritoryDossierWidget::HandleRelationshipCardSelected);
+				RelationshipsDirectoryBox->AddChildToWrapBox(Card);
+				RelationshipCards.Add(Card);
+			}
+		}
+		else
+		{
+			UE_LOG(LogTerritory, Warning,
+				TEXT("[Dossier] no relationship card class is set, so the directory cannot draw cards. ")
+				TEXT("Set RelationshipCardWidgetClass on the dossier or author ")
+				TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipCard."));
+		}
+	}
+	else
+	{
+		// An older shell has no card box; its flat list is still a directory.
+		FillRelationshipRows(RelationshipsEntries, 0);
+	}
+
+	// Two directories would show the same people twice, but the flat list is also the fallback
+	// when no card class is authored: it may only step aside once a card actually stands there.
+	if (RelationshipsEntries)
+	{
+		RelationshipsEntries->SetVisibility(RelationshipCards.Num() > 0
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::Visible);
+	}
+
+	// The page opens on someone rather than on an empty panel, and a stale selection (a person
+	// who no longer matches the chip) is replaced by the first row the chip shows.
+	if (Rows.Num() > 0)
+	{
+		const bool bSelectionStillListed = Rows.ContainsByPredicate(
+			[this](const FTerritoryRelationshipSubjectView& Row) { return Row.SubjectId == SelectedRelationshipSubject; });
+		if (!bSelectionStillListed)
+		{
+			SelectedRelationshipSubject = Rows[0].SubjectId;
+		}
+	}
+	else
+	{
+		SelectedRelationshipSubject.Invalidate();
+	}
+
+	RefreshRelationshipDetail();
+}
+
+void UTerritoryDossierWidget::RefreshRelationshipDetail()
+{
+	const bool bHasSelection = SelectedRelationshipSubject.IsValid();
+
+	if (RelationshipsDetailPanel)
+	{
+		RelationshipsDetailPanel->SetVisibility(bHasSelection ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (!bHasSelection)
+	{
+		return;
+	}
+
+	const TArray<FTerritoryRelationshipSubjectView> Rows = UTerritoryRelationshipLibrary::BuildSubjectRows(this);
+	const FTerritoryRelationshipSubjectView* Found = Rows.FindByPredicate(
+		[this](const FTerritoryRelationshipSubjectView& Row) { return Row.SubjectId == SelectedRelationshipSubject; });
+
+	if (RelDetailNameText)
+	{
+		RelDetailNameText->SetText(UTerritoryRelationshipLibrary::ResolveSubjectName(this, SelectedRelationshipSubject));
+	}
+
+	if (RelDetailRoleText)
+	{
+		const FText Role = Found ? Found->RoleText : FText::GetEmpty();
+		RelDetailRoleText->SetText(Role);
+		RelDetailRoleText->SetVisibility(Role.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+
+	if (RelDetailBandText)
+	{
+		RelDetailBandText->SetText(Found && Found->bStandingKnown && !Found->BandText.IsEmpty()
+			? Found->BandText
+			: LOCTEXT("RelationshipBandUnknown", "No standing recorded yet"));
+	}
+
+	if (RelDetailStandingText)
+	{
+		RelDetailStandingText->SetText(Found && Found->bStandingKnown
+			? FText::Format(LOCTEXT("RelationshipStandingValue", "{0} standing from {1} remembered choice(s)"),
+				FText::AsNumber(Found->Standing), FText::AsNumber(Found->StandingChangeCount))
+			: LOCTEXT("RelationshipStandingNone", "No recorded choice has moved this relationship."));
+	}
+
+	if (RelDetailStandingBar)
+	{
+		const bool bKnown = Found && Found->bStandingKnown;
+		RelDetailStandingBar->SetPercent(bKnown ? FMath::Clamp(Found->StandingFraction, 0.f, 1.f) : 0.f);
+		RelDetailStandingBar->SetVisibility(bKnown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (RelDetailPortrait)
+	{
+		const TSoftObjectPtr<UTexture2D> Portrait =
+			UTerritoryRelationshipLibrary::GetSubjectPortrait(this, SelectedRelationshipSubject);
+		UTexture2D* Texture = Portrait.IsNull() ? nullptr : Portrait.LoadSynchronous();
+		if (Texture)
+		{
+			RelDetailPortrait->SetBrushFromTexture(Texture, true);
+		}
+
+		// No portrait is a state, not an error: an empty frame would read as a broken image.
+		RelDetailPortrait->SetVisibility(Texture ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	// The four dimensions stay separate on purpose: an NPC can fear the player and still not
+	// trust them, and one bar would hide exactly the case this page exists to explain.
+	if (RelDetailDimensionsBox)
+	{
+		RelDetailDimensionsBox->ClearChildren();
+
+		const FTerritoryStandingDimensions Dimensions = Found ? Found->Dimensions : FTerritoryStandingDimensions();
+		const FText Labels[] = {
+			LOCTEXT("RelationshipDimensionTrust", "Trust"),
+			LOCTEXT("RelationshipDimensionRespect", "Respect"),
+			LOCTEXT("RelationshipDimensionFear", "Fear"),
+			LOCTEXT("RelationshipDimensionAffinity", "Affinity") };
+		const int32 Values[] = { Dimensions.Trust, Dimensions.Respect, Dimensions.Fear, Dimensions.Affinity };
+
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Values); ++Index)
+		{
+			const FText Value = Dimensions.bRecorded
+				? FText::AsNumber(Values[Index])
+				: LOCTEXT("RelationshipDimensionNotRecorded", "not recorded");
+			if (UWidget* Row = BuildStatisticRow(Labels[Index], Value))
+			{
+				RelDetailDimensionsBox->AddChildToVerticalBox(Row);
+			}
+		}
+	}
+
+	if (RelDetailMemoriesBox)
+	{
+		RelDetailMemoriesBox->ClearChildren();
+
+		const TArray<FTerritoryRelationshipMemoryView> Memories =
+			UTerritoryRelationshipLibrary::BuildSubjectMemories(this, SelectedRelationshipSubject, 8);
+
+		for (const FTerritoryRelationshipMemoryView& Memory : Memories)
+		{
+			const FText Meta = FText::Format(LOCTEXT("RelationshipMemoryMeta", "{0}  |  weight {1}"),
+				Memory.RelativeTimeText, FText::AsNumber(Memory.Weight));
+			if (UWidget* Row = BuildStatisticRow(Memory.Headline, Meta))
+			{
+				RelDetailMemoriesBox->AddChildToVerticalBox(Row);
+			}
+		}
+
+		if (RelDetailMemoriesEmptyText)
+		{
+			RelDetailMemoriesEmptyText->SetVisibility(
+				Memories.Num() == 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (RelDetailConsequencesBox)
+	{
+		RelDetailConsequencesBox->ClearChildren();
+
+		const TArray<FText> Consequences = UTerritoryRelationshipLibrary::GetBandConsequences(
+			this, Found ? Found->Band : ETerritoryRelationshipBand::Unrecorded);
+
+		if (Consequences.Num() == 0)
+		{
+			// Saying nothing is better than promising a consequence the game does not have yet.
+			if (UWidget* Row = BuildStatisticRow(
+				LOCTEXT("RelationshipNoConsequences", "What this band means for you is not authored yet."),
+				FText::GetEmpty()))
+			{
+				RelDetailConsequencesBox->AddChildToVerticalBox(Row);
+			}
+		}
+		else
+		{
+			for (const FText& Line : Consequences)
+			{
+				if (UWidget* Row = BuildStatisticRow(Line, FText::GetEmpty()))
+				{
+					RelDetailConsequencesBox->AddChildToVerticalBox(Row);
+				}
+			}
+		}
+	}
+
+	if (RelDetailFactionText)
+	{
+		if (Found && Found->FactionTag.IsValid() && !Found->FactionName.IsEmpty())
+		{
+			RelDetailFactionText->SetText(Found->bFactionReputationKnown
+				? FText::Format(LOCTEXT("RelationshipFactionLine", "{0}  |  faction reputation {1}"),
+					Found->FactionName, FText::AsNumber(Found->FactionReputation))
+				: Found->FactionName);
+			RelDetailFactionText->SetVisibility(ESlateVisibility::Visible);
+		}
+		else
+		{
+			RelDetailFactionText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+void UTerritoryDossierWidget::HandleRelationshipFilterClicked(ETerritoryRelationshipFilter Filter)
+{
+	RelationshipsFilter = Filter;
+	RefreshRelationshipsPage();
+}
+
+void UTerritoryDossierWidget::HandleRelationshipCardSelected(FGuid SubjectId)
+{
+	SelectedRelationshipSubject = SubjectId;
+	RefreshRelationshipDetail();
+}
+
+void UTerritoryDossierWidget::HandleRelationshipDetailBackClicked()
+{
+	SelectedRelationshipSubject.Invalidate();
+	RefreshRelationshipDetail();
 }
 
 FText UTerritoryDossierWidget::GetRelationshipSummaryText(const FTerritoryRelationshipSummary& Summary)

@@ -1,6 +1,7 @@
 // Copyright HOP TRENDY. All rights reserved.
 
 #include "UI/TerritoryRelationshipLibrary.h"
+#include "UI/TerritoryRelationshipConsequenceSet.h"
 
 #define LOCTEXT_NAMESPACE "TerritoryRelationshipLibrary"
 
@@ -56,6 +57,83 @@ namespace TerritoryRelationshipPrivate
 		}
 
 		return FText::FromString(FactName);
+	}
+
+	/**
+	 * The cuts the directory bands use. They are presentation, not policy: no gameplay system
+	 * gates on them, and they sit where a designer would say "they are on your side now".
+	 */
+	constexpr int32 DevotedStanding = 100;
+	constexpr int32 TrustedStanding = 50;
+	constexpr int32 FriendlyStanding = 1;
+	constexpr int32 HostileStanding = -50;
+	constexpr int32 NemesisStanding = -100;
+
+	/** The band one standing falls in, from those cuts. */
+	ETerritoryRelationshipBand BandForStanding(bool bKnown, int32 Standing)
+	{
+		if (!bKnown)
+		{
+			// "No choice remembered" is not the same claim as "neutral", and a page that
+			// printed Neutral for both would be inventing a relationship.
+			return ETerritoryRelationshipBand::Unrecorded;
+		}
+		if (Standing >= DevotedStanding)
+		{
+			return ETerritoryRelationshipBand::Devoted;
+		}
+		if (Standing >= TrustedStanding)
+		{
+			return ETerritoryRelationshipBand::Trusted;
+		}
+		if (Standing >= FriendlyStanding)
+		{
+			return ETerritoryRelationshipBand::Friendly;
+		}
+		if (Standing == 0)
+		{
+			return ETerritoryRelationshipBand::Neutral;
+		}
+		if (Standing <= NemesisStanding)
+		{
+			return ETerritoryRelationshipBand::Nemesis;
+		}
+		if (Standing <= HostileStanding)
+		{
+			return ETerritoryRelationshipBand::Hostile;
+		}
+		return ETerritoryRelationshipBand::Suspicious;
+	}
+
+	/** The word a card prints on its pill. */
+	FText BandTextFor(ETerritoryRelationshipBand Band)
+	{
+		switch (Band)
+		{
+		case ETerritoryRelationshipBand::Devoted:
+			return NSLOCTEXT("TerritoryRelationships", "BandDevoted", "Devoted");
+		case ETerritoryRelationshipBand::Trusted:
+			return NSLOCTEXT("TerritoryRelationships", "BandTrusted", "Trusted");
+		case ETerritoryRelationshipBand::Friendly:
+			return NSLOCTEXT("TerritoryRelationships", "BandFriendly", "Friendly");
+		case ETerritoryRelationshipBand::Neutral:
+			return NSLOCTEXT("TerritoryRelationships", "BandNeutral", "Neutral");
+		case ETerritoryRelationshipBand::Suspicious:
+			return NSLOCTEXT("TerritoryRelationships", "BandSuspicious", "Suspicious");
+		case ETerritoryRelationshipBand::Hostile:
+			return NSLOCTEXT("TerritoryRelationships", "BandHostile", "Hostile");
+		case ETerritoryRelationshipBand::Nemesis:
+			return NSLOCTEXT("TerritoryRelationships", "BandNemesis", "Nemesis");
+		default:
+			return NSLOCTEXT("TerritoryRelationships", "BandUnrecorded", "No choices");
+		}
+	}
+
+	/** Standing across the band range as 0..1, so a bar and a pill never disagree. */
+	float FractionForStanding(int32 Standing)
+	{
+		const float Clamped = FMath::Clamp(static_cast<float>(Standing), -150.f, 150.f);
+		return (Clamped + 150.f) / 300.f;
 	}
 }
 
@@ -226,6 +304,35 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 			Row.bStandingKnown = true;
 			Row.StandingChangeCount = Entry.ChangeCount;
 			Row.LastStandingReason = Entry.LastReason;
+			Row.Dimensions = Entry.Dimensions;
+		}
+	}
+
+	// The band, the bar and the faction line are readings of the two authorities above, taken
+	// once here so every card, chip and detail panel shows the same answer.
+	for (FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		Row.Band = TerritoryRelationshipPrivate::BandForStanding(Row.bStandingKnown, Row.Standing);
+		Row.BandText = TerritoryRelationshipPrivate::BandTextFor(Row.Band);
+		Row.StandingFraction = TerritoryRelationshipPrivate::FractionForStanding(Row.Standing);
+
+		if (const UTerritorySubjectRegistry* Registry = UTerritoryRelationshipLibrary::GetSubjectRegistry(WorldContextObject))
+		{
+			if (const UTerritorySubjectDefinition* Definition = Registry->FindSubject(Row.SubjectId))
+			{
+				Row.RoleText = Definition->RoleText;
+				Row.FactionTag = Definition->FactionTag;
+				Row.FactionName = UTerritoryRelationshipLibrary::GetTagDisplayText(Definition->FactionTag);
+			}
+		}
+
+		if (const UTerritoryDiplomacySubsystem* Diplomacy = TerritoryRelationshipPrivate::GetDiplomacy(WorldContextObject))
+		{
+			if (Row.FactionTag.IsValid())
+			{
+				Row.FactionReputation = Diplomacy->GetReputation(Row.FactionTag);
+				Row.bFactionReputationKnown = true;
+			}
 		}
 	}
 
@@ -320,6 +427,30 @@ FText UTerritoryRelationshipLibrary::GetSubjectNameText(const UTerritorySubjectR
 	return FText::FromString(SubjectId.ToString(EGuidFormats::Digits).Left(8).ToUpper());
 }
 
+UTerritoryRelationshipConsequenceSet* UTerritoryRelationshipLibrary::GetConsequenceSet(const UObject* WorldContextObject)
+{
+	// Authored content, like the registry: it describes consequences that other systems own.
+	const UTerritoryDeveloperSettings* Settings = GetDefault<UTerritoryDeveloperSettings>();
+	if (!Settings || Settings->RelationshipConsequences.IsNull())
+	{
+		return nullptr;
+	}
+
+	return Settings->RelationshipConsequences.LoadSynchronous();
+}
+
+TArray<FText> UTerritoryRelationshipLibrary::GetBandConsequences(const UObject* WorldContextObject,
+	ETerritoryRelationshipBand Band)
+{
+	const UTerritoryRelationshipConsequenceSet* Set = GetConsequenceSet(WorldContextObject);
+	if (!Set || Band == ETerritoryRelationshipBand::Unrecorded)
+	{
+		return TArray<FText>();
+	}
+
+	return Set->GetConsequences(Band);
+}
+
 UTerritorySubjectRegistry* UTerritoryRelationshipLibrary::GetSubjectRegistry(const UObject* WorldContextObject)
 {
 	// The registry is authored content, not world state, so it comes from the project's
@@ -355,6 +486,160 @@ TSoftObjectPtr<UTexture2D> UTerritoryRelationshipLibrary::GetSubjectPortrait(
 
 	const UTerritorySubjectDefinition* Subject = Registry->FindSubject(SubjectId);
 	return Subject ? Subject->Portrait : TSoftObjectPtr<UTexture2D>();
+}
+
+FTerritoryRelationshipDirectorySummary UTerritoryRelationshipLibrary::BuildDirectorySummary(const UObject* WorldContextObject)
+{
+	FTerritoryRelationshipDirectorySummary Summary;
+
+	const UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
+	const UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipPrivate::GetRelationships(WorldContextObject);
+	if (!Ledger || !Relationships)
+	{
+		return Summary;
+	}
+
+	// Known means "this reader can answer". A client that has not received the ledger says so
+	// through the flag, and the chips then print the reason instead of four zeroes.
+	if (!Relationships->IsRelationshipLedgerReady())
+	{
+		return Summary;
+	}
+
+	Summary.bKnown = true;
+
+	TSet<FGuid> Subjects;
+	if (Ledger->IsEvidenceLedgerReady())
+	{
+		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+		{
+			if (Record.SubjectId.IsValid())
+			{
+				Subjects.Add(Record.SubjectId);
+			}
+		}
+	}
+
+	TMap<FGuid, int32> Standings;
+	for (const FTerritoryStandingEntry& Entry : Relationships->GetStandingEntries())
+	{
+		if (!Entry.SubjectId.IsValid())
+		{
+			continue;
+		}
+
+		Subjects.Add(Entry.SubjectId);
+		Standings.Add(Entry.SubjectId, Entry.Standing);
+	}
+
+	Summary.KnownCount = Subjects.Num();
+	for (const FGuid& SubjectId : Subjects)
+	{
+		const int32* Standing = Standings.Find(SubjectId);
+		const ETerritoryRelationshipBand Band = TerritoryRelationshipPrivate::BandForStanding(
+			Standing != nullptr, Standing ? *Standing : 0);
+
+		switch (Band)
+		{
+		case ETerritoryRelationshipBand::Devoted:
+		case ETerritoryRelationshipBand::Trusted:
+			++Summary.TrustedCount;
+			break;
+		case ETerritoryRelationshipBand::Friendly:
+			++Summary.FriendlyCount;
+			break;
+		case ETerritoryRelationshipBand::Suspicious:
+		case ETerritoryRelationshipBand::Hostile:
+		case ETerritoryRelationshipBand::Nemesis:
+			++Summary.RivalCount;
+			break;
+		default:
+			++Summary.UnrecordedCount;
+			break;
+		}
+	}
+
+	return Summary;
+}
+
+TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSubjectMemories(
+	const UObject* WorldContextObject, const FGuid& SubjectId, int32 Limit)
+{
+	TArray<FTerritoryRelationshipMemoryView> Memories;
+
+	if (!SubjectId.IsValid())
+	{
+		return Memories;
+	}
+
+	const UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
+	if (!Ledger || !Ledger->IsEvidenceLedgerReady())
+	{
+		return Memories;
+	}
+
+	// The campaign clock is what the ledger stamps, so "2 hours ago" is measured on the same
+	// clock the rows were written with. A world with no clock yet reports the raw time instead
+	// of pretending everything happened just now.
+	const double Now = UTerritoryEvidenceLedgerSubsystem::ResolveCampaignGameTime(WorldContextObject);
+
+	for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+	{
+		if (Record.SubjectId != SubjectId)
+		{
+			continue;
+		}
+
+		FTerritoryRelationshipMemoryView Memory;
+		Memory.EvidenceTag = Record.EvidenceTag;
+		Memory.Headline = TerritoryRelationshipPrivate::DescribeFact(Record);
+		Memory.Weight = Record.Weight;
+		Memory.GameTimeSeconds = Record.GameTimeSeconds;
+
+		const double Elapsed = Now > 0.0 && Record.GameTimeSeconds > 0.0 ? Now - Record.GameTimeSeconds : -1.0;
+		if (Elapsed < 0.0)
+		{
+			Memory.RelativeTimeText = FText::Format(
+				LOCTEXT("MemoryAtCampaignTime", "at T+{0} s"),
+				FText::AsNumber(FMath::RoundToInt(Record.GameTimeSeconds)));
+		}
+		else if (Elapsed < 60.0)
+		{
+			Memory.RelativeTimeText = LOCTEXT("MemoryMomentsAgo", "moments ago");
+		}
+		else if (Elapsed < 3600.0)
+		{
+			Memory.RelativeTimeText = FText::Format(
+				LOCTEXT("MemoryMinutesAgo", "{0} min ago"),
+				FText::AsNumber(FMath::RoundToInt(Elapsed / 60.0)));
+		}
+		else if (Elapsed < 86400.0)
+		{
+			Memory.RelativeTimeText = FText::Format(
+				LOCTEXT("MemoryHoursAgo", "{0} h ago"),
+				FText::AsNumber(FMath::RoundToInt(Elapsed / 3600.0)));
+		}
+		else
+		{
+			Memory.RelativeTimeText = FText::Format(
+				LOCTEXT("MemoryDaysAgo", "{0} d ago"),
+				FText::AsNumber(FMath::RoundToInt(Elapsed / 86400.0)));
+		}
+
+		Memories.Add(Memory);
+	}
+
+	Memories.Sort([](const FTerritoryRelationshipMemoryView& A, const FTerritoryRelationshipMemoryView& B)
+	{
+		return A.GameTimeSeconds > B.GameTimeSeconds;
+	});
+
+	if (Limit > 0 && Memories.Num() > Limit)
+	{
+		Memories.SetNum(Limit);
+	}
+
+	return Memories;
 }
 
 #undef LOCTEXT_NAMESPACE
