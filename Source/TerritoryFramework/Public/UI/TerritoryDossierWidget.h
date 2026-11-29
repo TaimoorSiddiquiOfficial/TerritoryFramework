@@ -684,6 +684,12 @@ private:
 	void BindRelationshipFilterButton(UNarrativeCommonButtonBase* Button, ETerritoryRelationshipFilter Filter);
 
 	void HandleRelationshipFilterClicked(ETerritoryRelationshipFilter Filter);
+	/**
+	 * Opens the detail panel for the person the list just reported.
+	 * @details It is bound to a dynamic multicast delegate, which only accepts reflected functions, so the
+	 *          UFUNCTION is load-bearing here: without it every card click raises an ensure and the panel stays shut.
+	 */
+	UFUNCTION()
 	void HandleRelationshipCardSelected(FGuid SubjectId);
 	void HandleRelationshipDetailBackClicked();
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "UI/TerritoryDossierWidget.h"
 #include "UI/TerritoryRelationshipCardWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryRelationshipTypes.h"
@@ -142,6 +143,32 @@ bool FTerritoryRelationshipCardClickTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("One click publishes one selection"), Probe->SelectionCount, 1);
 	TestTrue(TEXT("The click publishes the row's subject"), Probe->LastSubject == Row.SubjectId);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryRelationshipCardHandlerReflectionTest,
+	"TerritoryFramework.Relationships.Directory.CardSelectionHandlerIsReflected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerritoryRelationshipCardHandlerReflectionTest::RunTest(const FString& Parameters)
+{
+	// The card reports through a dynamic multicast delegate. Those only accept reflected functions, so a handler
+	// declared without UFUNCTION() binds nothing, raises an ensure on every click, and leaves the panel shut.
+	// Asserting the reflection contract here is what keeps that from coming back silently.
+	const UClass* DossierClass = UTerritoryDossierWidget::StaticClass();
+	TestNotNull(TEXT("The dossier widget class is available"), DossierClass);
+	if (!DossierClass)
+	{
+		return false;
+	}
+
+	const UFunction* Handler = DossierClass->FindFunctionByName(FName(TEXT("HandleRelationshipCardSelected")));
+	TestNotNull(TEXT("The dossier exposes HandleRelationshipCardSelected as a UFunction"), Handler);
+	if (Handler)
+	{
+		TestEqual(TEXT("The handler takes exactly one parameter"), static_cast<int32>(Handler->NumParms), 1);
+	}
 
 	return true;
 }
