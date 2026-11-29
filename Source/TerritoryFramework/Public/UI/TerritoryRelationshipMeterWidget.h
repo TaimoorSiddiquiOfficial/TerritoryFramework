@@ -1,4 +1,4 @@
-// Copyright HOP TRENDY. All Rights Reserved.
+﻿// Copyright HOP TRENDY. All Rights Reserved.
 
 #pragma once
 
@@ -35,7 +35,8 @@ public:
 	 * @param AxisHint   One sentence on what the axis means, shown as the widget's tooltip.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
-	void InitializeRelationshipMeter(const FText& Label, int32 Value, bool bKnown, const FText& AxisHint);
+	void InitializeRelationshipMeter(const FText& Label, int32 Value, bool bKnown, const FText& AxisHint,
+		const FName& IconName = NAME_None);
 
 	/** The axis value the meter is currently drawing. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
@@ -71,6 +72,14 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> MeterValueText;
+
+	/** Optional axis icon (handshake, star, skull, sparkles); the row reads faster with one. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MeterIcon;
+
+	/** The icon the meter draws, if any. */
+	UPROPERTY(Transient)
+	FName MeterIconName;
 
 	/** Writes the current axis onto the bound widgets. Safe to call on its own. */
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")

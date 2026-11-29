@@ -1,0 +1,168 @@
+// Copyright (c) Hop Trendy. All rights reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/TerritoryStandingTypes.h"
+#include "UI/TerritoryRelationshipTypes.h"
+#include "Widgets/NarrativeCommonButtonBase.h"
+#include "Blueprint/UserWidget.h"
+#include "TerritoryRelationshipDetailWidget.generated.h"
+
+class UBorder;
+class UHorizontalBox;
+class UImage;
+class UProgressBar;
+class UTextBlock;
+class UVerticalBox;
+class UTerritoryRelationshipConsequenceRowWidget;
+class UTerritoryRelationshipMemoryEntryWidget;
+class UTerritoryRelationshipMeterWidget;
+
+/** The detail page asked to go back to the directory it was opened from. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnTerritoryRelationshipDetailBackRequested);
+
+/**
+ * One person, read in full: portrait, standing pill, the four dimensions, who they run with,
+ * when the campaign last touched them, what it remembers and what the band does to you.
+ *
+ * The page owns no data. The Dossier hands it a resolved view and it draws that view, which is
+ * why a screen can be re-read without asking the ledger anything.
+ *
+ * A fresh tree on purpose: the previous detail page grew out of repeated edits to a shared
+ * widget tree and its rows started painting over each other. Every row here is a named child of
+ * one vertical box, so a row's height is its content and nothing overlaps by construction.
+ */
+UCLASS(Blueprintable)
+class TERRITORYFRAMEWORK_API UTerritoryRelationshipDetailWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	/** Fill the page. Text the campaign does not know stays empty and collapses its row. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void SetRelationshipDetail(
+		const FTerritoryRelationshipSubjectView& Subject,
+		const TArray<FTerritoryRelationshipMemoryView>& Memories,
+		const TArray<FText>& Consequences);
+
+	/** Show this page for the subject it was last given. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void ShowRelationshipDetail();
+
+	/** Hide the page without forgetting the subject. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void HideRelationshipDetail();
+
+	/** Ask the owner to go back to the directory. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void RequestBack();
+
+	/** The subject this page is currently describing, for a caller that needs to match it. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	FGuid GetRelationshipSubjectId() const { return Subject.SubjectId; }
+
+	/** True when the page has a subject to describe. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	bool HasRelationshipSubject() const { return Subject.SubjectId.IsValid(); }
+
+	/** Raised when the player presses Back. The Dossier decides what Back means. */
+	UPROPERTY(BlueprintAssignable, Category = "Territory|Relationships")
+	FOnTerritoryRelationshipDetailBackRequested OnBackRequested;
+
+	/** Widget used for one dimension row. Authored, with a project fallback. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Relationships")
+	TSubclassOf<UTerritoryRelationshipMeterWidget> RelationshipMeterWidgetClass;
+
+	/** Widget used for one remembered fact. Authored, with a project fallback. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Relationships")
+	TSubclassOf<UTerritoryRelationshipMemoryEntryWidget> MemoryEntryWidgetClass;
+
+	/** Widget used for one configured consequence. Authored, with a project fallback. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Relationships")
+	TSubclassOf<UTerritoryRelationshipConsequenceRowWidget> ConsequenceRowWidgetClass;
+
+protected:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+	/** Paint the stored view. Safe to call before the bindings exist: it simply draws nothing. */
+	void RefreshDetail();
+
+	UFUNCTION()
+	void HandleBackClicked();
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> NameText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RoleText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StoryText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> StatusPill;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> StatusIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StatusText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Portrait;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> StandingBar;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StandingText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> DimensionsBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FactionCaptionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FactionIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FactionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> LastCaptionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> LastText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> LastTimeText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> MemoriesHeaderText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> MemoriesBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> MemoriesEmptyText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConsequencesHeaderText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> ConsequencesBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConsequencesEmptyText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UNarrativeCommonButtonBase> BackButton;
+
+private:
+	FTerritoryRelationshipSubjectView Subject;
+	TArray<FTerritoryRelationshipMemoryView> Memories;
+	TArray<FText> Consequences;
+};

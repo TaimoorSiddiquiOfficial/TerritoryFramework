@@ -1,4 +1,4 @@
-// Copyright HOP TRENDY. All rights reserved.
+﻿// Copyright HOP TRENDY. All rights reserved.
 
 #include "UI/TerritoryRelationshipLibrary.h"
 
@@ -912,6 +912,88 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 	}
 
 	return Memories;
+}
+
+FText UTerritoryRelationshipLibrary::GetBandDisplayText(ETerritoryRelationshipBand Band)
+{
+	return TerritoryRelationshipPrivate::BandTextFor(Band);
+}
+
+FLinearColor UTerritoryRelationshipLibrary::GetBandColor(ETerritoryRelationshipBand Band)
+{
+	switch (Band)
+	{
+	case ETerritoryRelationshipBand::Devoted:
+		return FLinearColor(0.898f, 0.769f, 0.427f);
+	case ETerritoryRelationshipBand::Trusted:
+		return FLinearColor(0.404f, 0.784f, 0.514f);
+	case ETerritoryRelationshipBand::Friendly:
+		return FLinearColor(0.463f, 0.706f, 0.506f);
+	case ETerritoryRelationshipBand::Neutral:
+		return FLinearColor(0.690f, 0.686f, 0.643f);
+	case ETerritoryRelationshipBand::Suspicious:
+		return FLinearColor(0.898f, 0.741f, 0.373f);
+	case ETerritoryRelationshipBand::Hostile:
+		return FLinearColor(0.863f, 0.427f, 0.353f);
+	case ETerritoryRelationshipBand::Nemesis:
+		return FLinearColor(0.784f, 0.243f, 0.212f);
+	default:
+		return FLinearColor(0.541f, 0.565f, 0.549f);
+	}
+}
+
+FName UTerritoryRelationshipLibrary::GetBandIconName(ETerritoryRelationshipBand Band)
+{
+	switch (Band)
+	{
+	case ETerritoryRelationshipBand::Devoted:
+		return FName(TEXT("gem"));
+	case ETerritoryRelationshipBand::Trusted:
+		return FName(TEXT("shield"));
+	case ETerritoryRelationshipBand::Friendly:
+		return FName(TEXT("handshake"));
+	case ETerritoryRelationshipBand::Neutral:
+		return FName(TEXT("circle-dot"));
+	case ETerritoryRelationshipBand::Suspicious:
+		return FName(TEXT("eye-off"));
+	case ETerritoryRelationshipBand::Hostile:
+		return FName(TEXT("skull"));
+	case ETerritoryRelationshipBand::Nemesis:
+		return FName(TEXT("skull"));
+	default:
+		return NAME_None;
+	}
+}
+
+FName UTerritoryRelationshipLibrary::GetDimensionIconName(int32 AxisIndex)
+{
+	switch (AxisIndex)
+	{
+	case 0:
+		return FName(TEXT("handshake"));
+	case 1:
+		return FName(TEXT("star"));
+	case 2:
+		return FName(TEXT("skull"));
+	case 3:
+		return FName(TEXT("sparkles"));
+	default:
+		return NAME_None;
+	}
+}
+
+TSoftObjectPtr<UTexture2D> UTerritoryRelationshipLibrary::GetIconTexture(const FName& IconName)
+{
+	if (IconName.IsNone())
+	{
+		return TSoftObjectPtr<UTexture2D>();
+	}
+
+	// The kit is a folder of same-named textures, so the name is the whole address. Soft
+	// because a page may ask for a dozen icons it never draws in one frame.
+	const FString ObjectPath = FString::Printf(TEXT("/Game/TerritoryFramework/UI/Icons/%s.%s"),
+		*IconName.ToString(), *IconName.ToString());
+	return TSoftObjectPtr<UTexture2D>(FSoftObjectPath(ObjectPath));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,4 @@
-// Copyright HOP TRENDY. All rights reserved.
+﻿// Copyright HOP TRENDY. All rights reserved.
 
 #pragma once
 
@@ -155,6 +155,56 @@ public:
 	 * standing it remembers, so this is a read of the vendor asset, never a copy of it.
 	 */
 	static class UNPCDefinition* GetSubjectNPCProfile(const UObject* WorldContextObject, const FGuid& SubjectId);
+
+	/**
+	 * The band's one-word reading ("Friendly", "Hostile", ...), the same word every surface prints.
+	 *
+	 * A page that spells its own band names drifts the moment the cuts move, so the word lives
+	 * here next to the bands themselves.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (DisplayName = "Get Relationship Band Text"))
+	static FText GetBandDisplayText(ETerritoryRelationshipBand Band);
+
+	/**
+	 * The band's colour, so a status pill, a row accent and a meter agree on what "friendly" looks like.
+	 *
+	 * Colours are authored here rather than in each widget: two reds for "hostile" is how a kit
+	 * stops reading as one design system.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (DisplayName = "Get Relationship Band Color"))
+	static FLinearColor GetBandColor(ETerritoryRelationshipBand Band);
+
+	/**
+	 * The icon this project authors for a band, as an asset name under
+	 * /Game/TerritoryFramework/UI/Icons (for example "skull", "handshake", "shield").
+	 *
+	 * Returns NAME_None when the band has no icon, and the caller then draws the word alone.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (DisplayName = "Get Relationship Band Icon Name"))
+	static FName GetBandIconName(ETerritoryRelationshipBand Band);
+
+	/**
+	 * The icon for one standing axis: 0 Trust, 1 Respect, 2 Fear, 3 Affinity.
+	 *
+	 * The axes are asked for by index because the Dossier draws them from one loop; an unmatched
+	 * index returns NAME_None and the meter draws its label alone.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships",
+		meta = (DisplayName = "Get Relationship Dimension Icon Name"))
+	static FName GetDimensionIconName(int32 AxisIndex);
+
+	/**
+	 * Loads one of the project's line icons by asset name.
+	 *
+	 * The icons are authored once under /Game/TerritoryFramework/UI/Icons and reused by every
+	 * screen, so a new page never needs its own copy of "clock" or "users". Returns a soft
+	 * reference: opening a page must not force-load every icon it might draw.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	static TSoftObjectPtr<UTexture2D> GetIconTexture(const FName& IconName);
 
 	/**
 	 * A short line naming the story assets behind a subject: the profile, the dialogue it

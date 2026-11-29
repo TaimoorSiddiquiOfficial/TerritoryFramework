@@ -1,20 +1,23 @@
-// Copyright HOP TRENDY. All Rights Reserved.
+﻿// Copyright HOP TRENDY. All Rights Reserved.
 
 #include "UI/TerritoryRelationshipMeterWidget.h"
 
 #include "Core/TerritoryTypes.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "UI/TerritoryRelationshipLibrary.h"
 
 #define LOCTEXT_NAMESPACE "TerritoryRelationshipMeter"
 
 void UTerritoryRelationshipMeterWidget::InitializeRelationshipMeter(const FText& Label, int32 Value, bool bKnown,
-	const FText& AxisHint)
+	const FText& AxisHint, const FName& IconName)
 {
 	MeterLabel = Label;
 	MeterValue = FMath::Clamp(Value, MeterMinimum, MeterMaximum);
 	bMeterKnown = bKnown;
 	MeterHint = AxisHint;
+	MeterIconName = IconName;
 
 	RefreshMeter();
 }
@@ -100,6 +103,25 @@ void UTerritoryRelationshipMeterWidget::RefreshMeter()
 	{
 		// A skin without a label row still gets the number.
 		MeterValueText->SetText(ValueText);
+	}
+
+	if (MeterIcon)
+	{
+		// The kit's icons are one folder of same-named textures, so the axis name is the whole
+		// address. A missing icon hides the frame rather than drawing an empty box.
+		UTexture2D* Icon = UTerritoryRelationshipLibrary::GetIconTexture(MeterIconName).LoadSynchronous();
+		if (Icon)
+		{
+			MeterIcon->SetBrushFromTexture(Icon, true);
+			MeterIcon->SetColorAndOpacity(bMeterKnown
+				? FLinearColor(1.f, 1.f, 1.f, 0.9f)
+				: FLinearColor(1.f, 1.f, 1.f, 0.4f));
+			MeterIcon->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+		else
+		{
+			MeterIcon->SetVisibility(ESlateVisibility::Collapsed);
+		}
 	}
 
 	// An axis with nothing recorded is dimmed as well as empty: a full-width light rail would

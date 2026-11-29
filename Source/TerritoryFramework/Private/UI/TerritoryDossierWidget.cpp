@@ -1,4 +1,4 @@
-#include "UI/TerritoryDossierWidget.h"
+﻿#include "UI/TerritoryDossierWidget.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
@@ -9,6 +9,7 @@
 #include "Components/TextBlock.h"
 #include "Components/TileView.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScrollBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
 #include "Components/WidgetSwitcher.h"
@@ -21,8 +22,11 @@
 #include "UI/TerritoryCollectibleTileObject.h"
 #include "UI/TerritoryCollectibleTileWidget.h"
 #include "UI/TerritoryRelationshipCardWidget.h"
+#include "UI/TerritoryRelationshipConsequenceRowWidget.h"
+#include "UI/TerritoryRelationshipMemoryEntryWidget.h"
 #include "UI/TerritoryRelationshipMeterWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
+#include "UI/TerritoryRelationshipDetailWidget.h"
 #include "UI/TerritoryUITheme.h"
 #include "Engine/GameViewportClient.h"
 #include "UI/TerritoryDossierEntryObject.h"
@@ -1549,8 +1553,361 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 	RefreshRelationshipDetail();
 }
 
+
+void UTerritoryDossierWidget::StyleRelationshipDetail()
+{
+	// The typography lives here rather than in the authored widget: the sizes and the
+	// hierarchy are the reading order of a fact sheet, and they need to stay identical
+	// on every screen that shows the same data. BindWidgetOptional throughout, so a
+	// slimmer authored skin simply skips a line.
+	if (RelDetailNameText)
+	{
+		FSlateFontInfo NameFont = RelDetailNameText->GetFont();
+		NameFont.Size = 28;
+		RelDetailNameText->SetFont(NameFont);
+		RelDetailNameText->SetColorAndOpacity(FSlateColor(FLinearColor(0.937f, 0.902f, 0.804f)));
+	}
+
+	if (RelDetailRoleText)
+	{
+		FSlateFontInfo RoleFont = RelDetailRoleText->GetFont();
+		RoleFont.Size = 13;
+		RelDetailRoleText->SetFont(RoleFont);
+		RelDetailRoleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.604f, 0.686f, 0.631f)));
+	}
+
+	if (RelDetailProfileText)
+	{
+		FSlateFontInfo ProfileFont = RelDetailProfileText->GetFont();
+		ProfileFont.Size = 11;
+		RelDetailProfileText->SetFont(ProfileFont);
+		RelDetailProfileText->SetColorAndOpacity(FSlateColor(FLinearColor(0.486f, 0.545f, 0.518f)));
+	}
+
+	if (RelStatusPill)
+	{
+		RelStatusPill->SetPadding(FMargin(10.f, 3.f));
+	}
+
+	if (RelStatusText)
+	{
+		FSlateFontInfo StatusFont = RelStatusText->GetFont();
+		StatusFont.Size = 13;
+		RelStatusText->SetFont(StatusFont);
+	}
+
+	if (RelStatusIcon)
+	{
+		RelStatusIcon->SetBrushSize(FVector2D(15.f, 15.f));
+	}
+
+	if (RelDetailStandingText)
+	{
+		FSlateFontInfo StandingFont = RelDetailStandingText->GetFont();
+		StandingFont.Size = 12;
+		RelDetailStandingText->SetFont(StandingFont);
+		RelDetailStandingText->SetColorAndOpacity(FSlateColor(FLinearColor(0.596f, 0.663f, 0.612f)));
+	}
+
+	if (RelDetailFactionCaptionText)
+	{
+		FSlateFontInfo CaptionFont = RelDetailFactionCaptionText->GetFont();
+		CaptionFont.Size = 9;
+		RelDetailFactionCaptionText->SetFont(CaptionFont);
+		RelDetailFactionCaptionText->SetColorAndOpacity(FSlateColor(FLinearColor(0.478f, 0.545f, 0.502f)));
+		RelDetailFactionCaptionText->SetText(NSLOCTEXT("TerritoryRelationshipDetail", "FactionCaption", "FACTION ASSOCIATION"));
+	}
+
+	if (RelFactionIcon)
+	{
+		RelFactionIcon->SetBrushSize(FVector2D(22.f, 22.f));
+	}
+
+	if (RelDetailFactionText)
+	{
+		FSlateFontInfo FactionFont = RelDetailFactionText->GetFont();
+		FactionFont.Size = 13;
+		RelDetailFactionText->SetFont(FactionFont);
+		RelDetailFactionText->SetColorAndOpacity(FSlateColor(FLinearColor(0.863f, 0.769f, 0.565f)));
+	}
+
+	if (RelLastInteractionCaptionText)
+	{
+		FSlateFontInfo CaptionFont = RelLastInteractionCaptionText->GetFont();
+		CaptionFont.Size = 9;
+		RelLastInteractionCaptionText->SetFont(CaptionFont);
+		RelLastInteractionCaptionText->SetColorAndOpacity(FSlateColor(FLinearColor(0.478f, 0.545f, 0.502f)));
+		RelLastInteractionCaptionText->SetText(NSLOCTEXT("TerritoryRelationshipDetail", "LastInteractionCaption", "LAST INTERACTION"));
+	}
+
+	if (RelLastInteractionText)
+	{
+		FSlateFontInfo LastFont = RelLastInteractionText->GetFont();
+		LastFont.Size = 12;
+		RelLastInteractionText->SetFont(LastFont);
+		RelLastInteractionText->SetColorAndOpacity(FSlateColor(FLinearColor(0.898f, 0.867f, 0.784f)));
+	}
+
+	if (RelLastInteractionTimeText)
+	{
+		FSlateFontInfo LastTimeFont = RelLastInteractionTimeText->GetFont();
+		LastTimeFont.Size = 10;
+		RelLastInteractionTimeText->SetFont(LastTimeFont);
+		RelLastInteractionTimeText->SetColorAndOpacity(FSlateColor(FLinearColor(0.541f, 0.604f, 0.573f)));
+	}
+
+	if (RelDetailMemoriesHeaderText)
+	{
+		FSlateFontInfo HeaderFont = RelDetailMemoriesHeaderText->GetFont();
+		HeaderFont.Size = 11;
+		RelDetailMemoriesHeaderText->SetFont(HeaderFont);
+		RelDetailMemoriesHeaderText->SetColorAndOpacity(FSlateColor(FLinearColor(0.863f, 0.769f, 0.565f)));
+	}
+
+	if (RelDetailConsequencesHeaderText)
+	{
+		FSlateFontInfo HeaderFont = RelDetailConsequencesHeaderText->GetFont();
+		HeaderFont.Size = 11;
+		RelDetailConsequencesHeaderText->SetFont(HeaderFont);
+		RelDetailConsequencesHeaderText->SetColorAndOpacity(FSlateColor(FLinearColor(0.863f, 0.769f, 0.565f)));
+	}
+
+	if (RelDetailPortrait)
+	{
+		RelDetailPortrait->SetBrushSize(FVector2D(140.f, 140.f));
+	}
+
+	// The aside is a column, not a third sentence: it keeps its own width and the name
+	// takes the rest, so a long role line cannot push the faction block off the panel.
+	// The name column takes the slack: without a fill weight a long role line pushes
+	// the aside past the panel edge, which is how the two blocks used to overlap.
+	if (RelDetailNameBox)
+	{
+		if (UHorizontalBoxSlot* NameSlot = Cast<UHorizontalBoxSlot>(RelDetailNameBox->Slot))
+		{
+			FSlateChildSize NameSize(ESlateSizeRule::Fill);
+			NameSize.Value = 1.f;
+			NameSlot->SetSize(NameSize);
+			NameSlot->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f));
+		}
+	}
+
+	if (RelAsideBox)
+	{
+		if (UHorizontalBoxSlot* AsideSlot = Cast<UHorizontalBoxSlot>(RelAsideBox->Slot))
+		{
+			AsideSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			AsideSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+		}
+	}
+
+	if (RelDetailBodyRow)
+	{
+		if (RelMemoriesPanel)
+		{
+			if (UHorizontalBoxSlot* PanelSlot = Cast<UHorizontalBoxSlot>(RelMemoriesPanel->Slot))
+			{
+				FSlateChildSize MemoriesSize(ESlateSizeRule::Fill);
+				MemoriesSize.Value = 0.55f;
+				PanelSlot->SetSize(MemoriesSize);
+				PanelSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+			}
+		}
+
+		if (RelConsequencesPanel)
+		{
+			if (UHorizontalBoxSlot* PanelSlot = Cast<UHorizontalBoxSlot>(RelConsequencesPanel->Slot))
+			{
+				FSlateChildSize ConsequencesSize(ESlateSizeRule::Fill);
+				ConsequencesSize.Value = 0.45f;
+				PanelSlot->SetSize(ConsequencesSize);
+				PanelSlot->SetHorizontalAlignment(HAlign_Fill);
+			}
+		}
+	}
+
+	// A 720 px game panel cannot hold a third column, so below a threshold the aside
+	// moves under the body instead of squeezing the name. The latch keeps the reparent a
+	// one-time cost per width regime rather than a per-frame tree edit.
+	if (RelationshipsDetailPanel && RelAsideBox && RelationshipsDetailStack && RelDetailHeaderRow)
+	{
+		const float PanelWidth = RelationshipsDetailPanel->GetCachedGeometry().GetLocalSize().X;
+		if (PanelWidth > 1.f)
+		{
+			const bool bNarrow = PanelWidth < 1000.f;
+			if (bNarrow != bAsideStackedNarrow)
+			{
+				RelAsideBox->RemoveFromParent();
+				if (bNarrow)
+				{
+					RelationshipsDetailStack->AddChildToVerticalBox(RelAsideBox);
+				}
+				else
+				{
+					RelDetailHeaderRow->AddChildToHorizontalBox(RelAsideBox);
+				}
+				bAsideStackedNarrow = bNarrow;
+			}
+		}
+	}
+
+	// Two panels share this row, so both must wrap inside their half: an automatic slot grows
+	// to fit the longest line and paints over the neighbour.
+	if (RelationshipsBodyRow)
+	{
+		for (int32 ChildIndex = 0; ChildIndex < RelationshipsBodyRow->GetChildrenCount(); ++ChildIndex)
+		{
+			UWidget* Child = RelationshipsBodyRow->GetChildAt(ChildIndex);
+			if (!Child) { continue; }
+			if (UHorizontalBoxSlot* ChildSlot = Cast<UHorizontalBoxSlot>(Child->Slot))
+			{
+				FSlateChildSize ChildSize(ESlateSizeRule::Fill);
+				ChildSize.Value = Child == RelationshipsDetailPanel ? 0.62f : 0.38f;
+				ChildSlot->SetSize(ChildSize);
+			}
+		}
+	}
+	if (RelationshipsDetailStack)
+	{
+		if (UVerticalBoxSlot* StackSlot = Cast<UVerticalBoxSlot>(RelationshipsDetailStack->Slot))
+		{
+			StackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+	}
+	if (UWidget* DetailScroll = WidgetTree ? WidgetTree->FindWidget(TEXT("RelDetailScroll")) : nullptr)
+	{
+		if (UVerticalBoxSlot* ScrollSlot = Cast<UVerticalBoxSlot>(DetailScroll->Slot))
+		{
+			ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+	}
+	RelDetailProfileText->SetAutoWrapText(true);
+	RelDetailRoleText->SetAutoWrapText(true);
+
+	// Everything inside the panel wraps and stays inside it: an automatic slot grows to the
+	// longest line it is handed, so one unwrapped caption is enough to paint over the rows
+	// around it.
+	if (RelationshipsDetailPanel)
+	{
+		RelationshipsDetailPanel->SetClipping(EWidgetClipping::ClipToBounds);
+	}
+	if (WidgetTree)
+	{
+		WidgetTree->ForEachWidget([](UWidget* Widget)
+		{
+			if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+			{
+				Text->SetAutoWrapText(true);
+			}
+		});
+	}
+	if (RelAsideInlineRow)
+	{
+		if (UVerticalBoxSlot* AsideSlot = Cast<UVerticalBoxSlot>(RelAsideInlineRow->Slot))
+		{
+			AsideSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			AsideSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+		else if (RelDetailHeaderRow && RelAsideInlineRow->GetParent() == RelDetailHeaderRow)
+		{
+			RelAsideInlineRow->RemoveFromParent();
+			if (RelationshipsDetailStack)
+			{
+				RelationshipsDetailStack->InsertChildAt(1, RelAsideInlineRow);
+			}
+		}
+	}
+
+	// One panel at a time: a half-width detail column overflows its texts over the
+	// directory, and the reference reads one person at a time anyway. The Back button
+	// then returns to the directory it came from.
+	if (RelationshipsDetailPanel && RelationshipsDirectoryPanel)
+	{
+		const bool bReadingDetail = SelectedRelationshipSubject.IsValid() && !bRelationshipDetailDismissed;
+		bNarrowRelationshipPanel = bReadingDetail;
+		RelationshipsDirectoryPanel->SetVisibility(bReadingDetail ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		RelationshipsDetailPanel->SetVisibility(bReadingDetail ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (RelStatusPill)
+	{
+		if (UVerticalBoxSlot* PillSlot = Cast<UVerticalBoxSlot>(RelStatusPill->Slot))
+		{
+			PillSlot->SetHorizontalAlignment(HAlign_Left);
+			PillSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 4.f));
+		}
+	}
+}
+
+UTerritoryRelationshipDetailWidget* UTerritoryDossierWidget::EnsureRelationshipDetailWidget()
+{
+	if (RelationshipDetailWidget)
+	{
+		return RelationshipDetailWidget;
+	}
+
+	if (!RelationshipsDetailStack)
+	{
+		return nullptr;
+	}
+
+	TSubclassOf<UTerritoryRelationshipDetailWidget> PageClass = RelationshipDetailWidgetClass;
+	if (!PageClass)
+	{
+		PageClass = LoadClass<UTerritoryRelationshipDetailWidget>(
+			nullptr, TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipDetailPanel.WBP_RelationshipDetailPanel_C"));
+	}
+
+	if (!PageClass)
+	{
+		return nullptr;
+	}
+
+	RelationshipDetailWidget = CreateWidget<UTerritoryRelationshipDetailWidget>(this, PageClass);
+	if (!RelationshipDetailWidget)
+	{
+		return nullptr;
+	}
+
+	RelationshipDetailWidget->OnBackRequested.AddUniqueDynamic(this, &UTerritoryDossierWidget::HandleRelationshipDetailWidgetBack);
+	if (UVerticalBoxSlot* PageSlot = RelationshipsDetailStack->AddChildToVerticalBox(RelationshipDetailWidget))
+	{
+		PageSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
+
+	// The page replaces the legacy flow entirely: every other child of the stack belongs to the
+	// old detail nodes and would print its line twice next to the page.
+	for (int32 ChildIndex = 0; ChildIndex < RelationshipsDetailStack->GetChildrenCount(); ++ChildIndex)
+	{
+		UWidget* Child = RelationshipsDetailStack->GetChildAt(ChildIndex);
+		if (Child && Child != RelationshipDetailWidget)
+		{
+			Child->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	// The page replaces the legacy flow; leaving both visible would print every line twice.
+	if (RelDetailScroll)
+	{
+		RelDetailScroll->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (RelAsideInlineRow)
+	{
+		RelAsideInlineRow->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	return RelationshipDetailWidget;
+}
+
+void UTerritoryDossierWidget::HandleRelationshipDetailWidgetBack()
+{
+	HandleRelationshipDetailBackClicked();
+}
+
 void UTerritoryDossierWidget::RefreshRelationshipDetail()
 {
+	StyleRelationshipDetail();
+
 	UpdateRelationshipCardSelection();
 
 	const bool bHasSelection = SelectedRelationshipSubject.IsValid();
@@ -1562,12 +1919,29 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 
 	if (!bHasSelection)
 	{
+		if (RelationshipDetailWidget)
+		{
+			RelationshipDetailWidget->HideRelationshipDetail();
+		}
 		return;
 	}
 
 	const TArray<FTerritoryRelationshipSubjectView> Rows = UTerritoryRelationshipLibrary::BuildSubjectRows(this);
 	const FTerritoryRelationshipSubjectView* Found = Rows.FindByPredicate(
 		[this](const FTerritoryRelationshipSubjectView& Row) { return Row.SubjectId == SelectedRelationshipSubject; });
+
+	const TArray<FTerritoryRelationshipMemoryView> DetailMemories =
+		UTerritoryRelationshipLibrary::BuildSubjectMemories(this, SelectedRelationshipSubject, 8);
+	const TArray<FText> DetailConsequences = UTerritoryRelationshipLibrary::GetBandConsequences(
+		this, Found ? Found->Band : ETerritoryRelationshipBand::Unrecorded);
+
+	// The authored page carries the whole reading. The legacy nodes below keep working for
+	// shells that have no page class wired, and collapse when the page is present.
+	if (UTerritoryRelationshipDetailWidget* DetailPage = EnsureRelationshipDetailWidget())
+	{
+		DetailPage->SetRelationshipDetail(Found ? *Found : FTerritoryRelationshipSubjectView(), DetailMemories, DetailConsequences);
+		DetailPage->ShowRelationshipDetail();
+	}
 
 	if (RelDetailNameText)
 	{
@@ -1605,6 +1979,56 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 		RelDetailBandText->SetText(Found && Found->bStandingKnown && !Found->BandText.IsEmpty()
 			? Found->BandText
 			: LOCTEXT("RelationshipBandUnknown", "No standing recorded yet"));
+	}
+
+	// The status reads as a pill: the band's colour, its icon and its word, because a page a
+	// player scans should answer "how does this person feel about me?" in one glance.
+	if (RelStatusPill || RelStatusIcon || RelStatusText)
+	{
+		const ETerritoryRelationshipBand Band = Found ? Found->Band : ETerritoryRelationshipBand::Unrecorded;
+		const bool bBandKnown = Found && Found->bStandingKnown;
+		const FLinearColor BandColor = UTerritoryRelationshipLibrary::GetBandColor(Band);
+
+		if (RelStatusText)
+		{
+			RelStatusText->SetText(bBandKnown
+				? UTerritoryRelationshipLibrary::GetBandDisplayText(Band)
+				: LOCTEXT("RelationshipStatusUnknown", "Unknown"));
+			RelStatusText->SetColorAndOpacity(FSlateColor(bBandKnown
+				? BandColor
+				: FLinearColor(0.541f, 0.565f, 0.549f, 1.f)));
+		}
+
+		if (RelStatusPill)
+		{
+			// A tinted plate, not a filled band: the pill sits beside the name and must not shout
+			// louder than the portrait next to it.
+			RelStatusPill->SetBrushColor(FLinearColor(BandColor.R, BandColor.G, BandColor.B, bBandKnown ? 0.16f : 0.08f));
+			RelStatusPill->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+
+		if (RelStatusIcon)
+		{
+			UTexture2D* StatusIcon = UTerritoryRelationshipLibrary::GetIconTexture(
+				UTerritoryRelationshipLibrary::GetBandIconName(Band)).LoadSynchronous();
+			if (StatusIcon && bBandKnown)
+			{
+				RelStatusIcon->SetBrushFromTexture(StatusIcon, true);
+				RelStatusIcon->SetColorAndOpacity(BandColor);
+				RelStatusIcon->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			}
+			else
+			{
+				RelStatusIcon->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+
+		// The pill replaces the old plain band line; two statements of one band would only
+		// give the page a chance to disagree with itself.
+		if (RelStatusPill && RelDetailBandText)
+		{
+			RelDetailBandText->SetVisibility(ESlateVisibility::Collapsed);
+		}
 	}
 
 	if (RelDetailStandingText)
@@ -1675,27 +2099,39 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 				continue;
 			}
 
-			Meter->InitializeRelationshipMeter(Labels[Index], Values[Index], Dimensions.bRecorded, Hints[Index]);
+			Meter->InitializeRelationshipMeter(Labels[Index], Values[Index], Dimensions.bRecorded, Hints[Index],
+				UTerritoryRelationshipLibrary::GetDimensionIconName(Index));
 			RelDetailDimensionsBox->AddChildToVerticalBox(Meter);
 		}
 	}
+
+	// One read of the memory list feeds the timeline and the "last interaction" aside, so the
+	// two can never disagree about when the player last met this person.
+	const TArray<FTerritoryRelationshipMemoryView> Memories =
+		UTerritoryRelationshipLibrary::BuildSubjectMemories(this, SelectedRelationshipSubject, 8);
 
 	if (RelDetailMemoriesBox)
 	{
 		RelDetailMemoriesBox->ClearChildren();
 
-		const TArray<FTerritoryRelationshipMemoryView> Memories =
-			UTerritoryRelationshipLibrary::BuildSubjectMemories(this, SelectedRelationshipSubject, 8);
-
-		for (const FTerritoryRelationshipMemoryView& Memory : Memories)
+		for (int32 MemoryIndex = 0; MemoryIndex < Memories.Num(); ++MemoryIndex)
 		{
+			const FTerritoryRelationshipMemoryView& Memory = Memories[MemoryIndex];
 			// A remembered choice carries no ledger weight, so the meta line prints one only
 			// when the row actually came from a weighed world fact.
 			const FText Meta = Memory.Weight > 0
 				? FText::Format(LOCTEXT("RelationshipMemoryMeta", "{0}  |  weight {1}"),
 					Memory.RelativeTimeText, FText::AsNumber(Memory.Weight))
 				: Memory.RelativeTimeText;
-			if (UWidget* Row = BuildStatisticRow(Memory.Headline, Meta))
+
+			// The authored entry draws the timeline dot and the metadata line; without one the
+			// page still prints the memory as a plain row instead of dropping it.
+			UWidget* Row = BuildRelationshipMemoryEntry(Memory, MemoryIndex == 0, MemoryIndex == Memories.Num() - 1);
+			if (!Row)
+			{
+				Row = BuildStatisticRow(Memory.Headline, Meta);
+			}
+			if (Row)
 			{
 				RelDetailMemoriesBox->AddChildToVerticalBox(Row);
 			}
@@ -1712,8 +2148,7 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 	{
 		// The audit was right about this list: it names effects the campaign has configured for
 		// a band, and only the systems that own those effects can say whether one is live yet.
-		RelDetailConsequencesHeaderText->SetText(LOCTEXT("RelationshipConsequencesHeading",
-			"Configured effects for this band"));
+		RelDetailConsequencesHeaderText->SetText(LOCTEXT("RelationshipConsequencesHeading", "Consequences"));
 	}
 
 	if (RelDetailConsequencesBox)
@@ -1726,9 +2161,15 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 		if (Consequences.Num() == 0)
 		{
 			// Saying nothing is better than promising a consequence the game does not have yet.
-			if (UWidget* Row = BuildStatisticRow(
-				LOCTEXT("RelationshipNoConsequences", "What this band means for you is not authored yet."),
-				FText::GetEmpty()))
+			UWidget* Row = BuildRelationshipConsequenceRow(
+				LOCTEXT("RelationshipNoConsequences", "What this band means for you is not authored yet."), false);
+			if (!Row)
+			{
+				Row = BuildStatisticRow(
+					LOCTEXT("RelationshipNoConsequences", "What this band means for you is not authored yet."),
+					FText::GetEmpty());
+			}
+			if (Row)
 			{
 				RelDetailConsequencesBox->AddChildToVerticalBox(Row);
 			}
@@ -1737,7 +2178,12 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 		{
 			for (const FText& Line : Consequences)
 			{
-				if (UWidget* Row = BuildStatisticRow(Line, FText::GetEmpty()))
+				UWidget* Row = BuildRelationshipConsequenceRow(Line, true);
+				if (!Row)
+				{
+					Row = BuildStatisticRow(Line, FText::GetEmpty());
+				}
+				if (Row)
 				{
 					RelDetailConsequencesBox->AddChildToVerticalBox(Row);
 				}
@@ -1754,10 +2200,54 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 					Found->FactionName, FText::AsNumber(Found->FactionReputation))
 				: Found->FactionName);
 			RelDetailFactionText->SetVisibility(ESlateVisibility::Visible);
+
+			if (RelFactionIcon)
+			{
+				UTexture2D* FactionIcon = UTerritoryRelationshipLibrary::GetIconTexture(FName(TEXT("users"))).LoadSynchronous();
+				if (FactionIcon)
+				{
+					RelFactionIcon->SetBrushFromTexture(FactionIcon, true);
+					RelFactionIcon->SetColorAndOpacity(UTerritoryRelationshipLibrary::GetBandColor(Found->Band));
+					RelFactionIcon->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+				}
+				else
+				{
+					RelFactionIcon->SetVisibility(ESlateVisibility::Collapsed);
+				}
+			}
 		}
 		else
 		{
 			RelDetailFactionText->SetVisibility(ESlateVisibility::Collapsed);
+
+			if (RelFactionIcon)
+			{
+				RelFactionIcon->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+	}
+
+	// "Last interaction" is the newest remembered moment, including a remembered choice: the
+	// aside answers "when did we last meet?" without inventing a visit of its own.
+	if (RelLastInteractionText || RelLastInteractionTimeText)
+	{
+		const bool bHasInteraction = Memories.Num() > 0;
+		if (RelLastInteractionText)
+		{
+			RelLastInteractionText->SetText(bHasInteraction
+				? Memories[0].Headline
+				: LOCTEXT("RelationshipNoInteraction", "No meeting recorded yet"));
+			RelLastInteractionText->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+
+		if (RelLastInteractionTimeText)
+		{
+			RelLastInteractionTimeText->SetText(bHasInteraction
+				? Memories[0].RelativeTimeText
+				: FText::GetEmpty());
+			RelLastInteractionTimeText->SetVisibility(bHasInteraction
+				? ESlateVisibility::SelfHitTestInvisible
+				: ESlateVisibility::Collapsed);
 		}
 	}
 }
@@ -1770,6 +2260,8 @@ void UTerritoryDossierWidget::HandleRelationshipFilterClicked(ETerritoryRelation
 
 void UTerritoryDossierWidget::HandleRelationshipCardSelected(FGuid SubjectId)
 {
+	bRelationshipDetailDismissed = false;
+	SelectedRelationshipSubject = SubjectId;
 	// Picking somebody is the opposite of dismissing the panel.
 	bRelationshipDetailDismissed = false;
 	SelectedRelationshipSubject = SubjectId;
@@ -1778,6 +2270,11 @@ void UTerritoryDossierWidget::HandleRelationshipCardSelected(FGuid SubjectId)
 
 void UTerritoryDossierWidget::HandleRelationshipDetailBackClicked()
 {
+	if (bNarrowRelationshipPanel && RelationshipsDirectoryPanel && RelationshipsDetailPanel)
+	{
+		RelationshipsDirectoryPanel->SetVisibility(ESlateVisibility::Visible);
+		RelationshipsDetailPanel->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	// Closing the panel is a decision, not a gap in the selection: without remembering it the
 	// next refresh (a filter chip, a live standing change) would pick the first row again and the
 	// panel would spring back open.
@@ -1979,6 +2476,68 @@ UWidget* UTerritoryDossierWidget::BuildSubjectRow(const FText& Label, const FTex
 		LineSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 
+	return Row;
+}
+
+UWidget* UTerritoryDossierWidget::BuildRelationshipMemoryEntry(
+	const FTerritoryRelationshipMemoryView& Memory, bool bIsLatest, bool bIsLast)
+{
+	APlayerController* Owner = GetOwningPlayer();
+
+	TSubclassOf<UTerritoryRelationshipMemoryEntryWidget> EntryClass = RelationshipMemoryEntryWidgetClass;
+	if (!EntryClass)
+	{
+		EntryClass = LoadClass<UTerritoryRelationshipMemoryEntryWidget>(nullptr,
+			TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipMemoryEntry.WBP_RelationshipMemoryEntry_C"));
+	}
+
+	if (!Owner || !EntryClass)
+	{
+		return nullptr;
+	}
+
+	UTerritoryRelationshipMemoryEntryWidget* Entry =
+		CreateWidget<UTerritoryRelationshipMemoryEntryWidget>(Owner, EntryClass);
+	if (!Entry)
+	{
+		return nullptr;
+	}
+
+	// A remembered choice carries no ledger weight, so the meta line prints one only when the
+	// row actually came from a weighed world fact.
+	const FText Meta = Memory.Weight > 0
+		? FText::Format(LOCTEXT("RelationshipMemoryMeta", "{0}  |  weight {1}"),
+			Memory.RelativeTimeText, FText::AsNumber(Memory.Weight))
+		: Memory.RelativeTimeText;
+
+	Entry->InitializeMemoryEntry(Memory.Headline, Meta, bIsLatest, bIsLast);
+	return Entry;
+}
+
+UWidget* UTerritoryDossierWidget::BuildRelationshipConsequenceRow(const FText& Line, bool bConfigured)
+{
+	APlayerController* Owner = GetOwningPlayer();
+
+	TSubclassOf<UTerritoryRelationshipConsequenceRowWidget> RowClass = RelationshipConsequenceRowWidgetClass;
+	if (!RowClass)
+	{
+		RowClass = LoadClass<UTerritoryRelationshipConsequenceRowWidget>(nullptr,
+			TEXT("/Game/TerritoryFramework/UI/WBP_RelationshipConsequenceRow.WBP_RelationshipConsequenceRow_C"));
+	}
+
+	if (!Owner || !RowClass)
+	{
+		return nullptr;
+	}
+
+	UTerritoryRelationshipConsequenceRowWidget* Row =
+		CreateWidget<UTerritoryRelationshipConsequenceRowWidget>(Owner, RowClass);
+	if (!Row)
+	{
+		return nullptr;
+	}
+
+	Row->InitializeConsequenceRow(Line, bConfigured);
 	return Row;
 }
 

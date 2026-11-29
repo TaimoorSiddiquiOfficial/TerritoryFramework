@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Core/TerritoryCollectibleTypes.h"
@@ -399,6 +399,9 @@ protected:
 	TObjectPtr<class UImage> RelDetailPortrait;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UVerticalBox> RelDetailNameBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailNameText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -426,6 +429,9 @@ protected:
 	TObjectPtr<UVerticalBox> RelDetailMemoriesBox;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailMemoriesHeaderText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailMemoriesEmptyText;
 
 	/** What this band means for the player, as authored; empty when the project wrote none. */
@@ -442,6 +448,85 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelDetailFactionText;
 
+	/** The band's status pill: its colour, icon and word, so standing reads at a glance. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UBorder> RelStatusPill;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UImage> RelStatusIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelStatusText;
+
+	/** The aside column: who this person serves, and when the player last met them. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelDetailFactionCaptionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UImage> RelFactionIcon;
+
+	/** The two-column body: what happened between you on the left, what it earned on the right. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UHorizontalBox> RelDetailBodyRow;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UVerticalBox> RelMemoriesPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UVerticalBox> RelConsequencesPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UVerticalBox> RelAsideBox;
+
+	/** The panel and row the aside moves between when the screen is too narrow for a column. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UVerticalBox> RelationshipsDetailStack;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UHorizontalBox> RelDetailHeaderRow;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UBorder> RelationshipsDirectoryPanel;
+
+	/** Faction and last interaction, inside the detail stack rather than beside the name. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UHorizontalBox> RelAsideInlineRow;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UScrollBox> RelDetailScroll;
+
+	/**
+	 * The detail page, authored as its own widget. The legacy nodes above stay for shells that
+	 * predate it, but this page owns the look: one vertical flow, nothing can paint over a
+	 * neighbour.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier")
+	TSubclassOf<class UTerritoryRelationshipDetailWidget> RelationshipDetailWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UTerritoryRelationshipDetailWidget> RelationshipDetailWidget;
+
+	/** Create the detail page once and keep it wired to this screen's Back behaviour. */
+	class UTerritoryRelationshipDetailWidget* EnsureRelationshipDetailWidget();
+
+	UFUNCTION()
+	void HandleRelationshipDetailWidgetBack();
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UHorizontalBox> RelationshipsBodyRow;
+
+	/** Below the column threshold the two panels take turns instead of sharing the row. */
+	bool bNarrowRelationshipPanel = false;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelLastInteractionCaptionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelLastInteractionText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelLastInteractionTimeText;
+
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UNarrativeCommonButtonBase> Btn_RelDetailBack;
 
@@ -452,6 +537,17 @@ protected:
 	/** Meter class the detail panel spawns per axis. Falls back to the authored meter when unset. */
 	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
 	TSubclassOf<class UTerritoryRelationshipMeterWidget> RelationshipMeterWidgetClass;
+
+	/**
+	 * Memory entry class the timeline spawns. Falls back to the plain stat row the page built
+	 * before this widget existed, so an older shell still renders.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
+	TSubclassOf<class UTerritoryRelationshipMemoryEntryWidget> RelationshipMemoryEntryWidgetClass;
+
+	/** Consequence row class; falls back to the same plain row when unset. */
+	UPROPERTY(EditDefaultsOnly, Category = "Territory|Dossier|Relationships")
+	TSubclassOf<class UTerritoryRelationshipConsequenceRowWidget> RelationshipConsequenceRowWidgetClass;
 
 	/** The person the detail panel is showing; an invalid id means "nothing selected yet". */
 	FGuid SelectedRelationshipSubject;
@@ -762,6 +858,25 @@ private:
 
 	/** One labelled row in the Statistics page. */
 	UWidget* BuildStatisticRow(const FText& Label, const FText& Value);
+
+	/**
+	 * One memory timeline row, or null when no entry class is authored (the caller then falls
+	 * back to a plain row rather than dropping the memory).
+	 */
+	/**
+	 * Apply the reading order of the fact sheet: the name is the headline, the role and the
+	 * story line are secondary, and the aside captions are labels rather than prose.
+	 */
+	void StyleRelationshipDetail();
+
+	/** Latches the narrow-screen arrangement so the refresh does not reparent every tick. */
+	bool bAsideStackedNarrow = false;
+
+	UWidget* BuildRelationshipMemoryEntry(const struct FTerritoryRelationshipMemoryView& Memory,
+		bool bIsLatest, bool bIsLast);
+
+	/** One consequence line, or null when no row class is authored. */
+	UWidget* BuildRelationshipConsequenceRow(const FText& Line, bool bConfigured);
 	void HandleDrawerButtonClicked(ETerritoryDossierDrawer Drawer);
 	void HandleFilterChipClicked(ETerritoryDossierCategory Category);
 	void HandleHistoryTabClicked();
