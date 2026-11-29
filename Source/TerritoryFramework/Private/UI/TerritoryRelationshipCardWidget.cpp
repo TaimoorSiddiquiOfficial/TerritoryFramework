@@ -11,6 +11,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "UI/TerritoryUITheme.h"
+#include "UI/TerritoryInteractionAnimation.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
 
 #define LOCTEXT_NAMESPACE "TerritoryRelationshipCard"
@@ -40,9 +41,17 @@ void UTerritoryRelationshipCardWidget::NativeOnInitialized()
 	if (SelectButton)
 	{
 		SelectButton->OnClicked().AddUObject(this, &UTerritoryRelationshipCardWidget::RequestRelationshipSelection);
+
+		// Hover and press are the card's own states: binding them here means every card authored
+		// from this class animates, without a graph an author could forget to wire.
+		SelectButton->OnHovered().AddUObject(this, &UTerritoryRelationshipCardWidget::HandleSelectButtonHovered);
+		SelectButton->OnUnhovered().AddUObject(this, &UTerritoryRelationshipCardWidget::HandleSelectButtonUnhovered);
+		SelectButton->OnPressed().AddUObject(this, &UTerritoryRelationshipCardWidget::HandleSelectButtonPressed);
+		SelectButton->OnReleased().AddUObject(this, &UTerritoryRelationshipCardWidget::HandleSelectButtonReleased);
 	}
 
 	RefreshCard();
+	RefreshInteractionState();
 }
 
 void UTerritoryRelationshipCardWidget::NativeDestruct()
@@ -50,6 +59,10 @@ void UTerritoryRelationshipCardWidget::NativeDestruct()
 	if (SelectButton)
 	{
 		SelectButton->OnClicked().RemoveAll(this);
+		SelectButton->OnHovered().RemoveAll(this);
+		SelectButton->OnUnhovered().RemoveAll(this);
+		SelectButton->OnPressed().RemoveAll(this);
+		SelectButton->OnReleased().RemoveAll(this);
 	}
 
 	// A card that is going away must not paint a portrait for whoever holds the slot next.
@@ -97,6 +110,66 @@ void UTerritoryRelationshipCardWidget::SetRelationshipCardSelected(bool bSelecte
 {
 	bIsSelectedCard = bSelected;
 	RefreshCard();
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipCardWidget::SetCardInteractionState(ETerritoryInteractionState State)
+{
+	InteractionState = State;
+
+	UWidgetAnimation* Animation = nullptr;
+	switch (State)
+	{
+	case ETerritoryInteractionState::Hovered:
+		Animation = HoverStateAnimation;
+		break;
+	case ETerritoryInteractionState::Active:
+		Animation = ActiveStateAnimation;
+		break;
+	default:
+		Animation = NormalStateAnimation;
+		break;
+	}
+
+	PlayTerritoryInteractionAnimation(this, Animation);
+}
+
+void UTerritoryRelationshipCardWidget::HandleSelectButtonHovered()
+{
+	bIsHoveredCard = true;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipCardWidget::HandleSelectButtonUnhovered()
+{
+	bIsHoveredCard = false;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipCardWidget::HandleSelectButtonPressed()
+{
+	bIsPressedCard = true;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipCardWidget::HandleSelectButtonReleased()
+{
+	bIsPressedCard = false;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipCardWidget::RefreshInteractionState()
+{
+	// Press wins over hover, and a selected card stays Active after the pointer leaves: the page
+	// is still showing this person, so the card must still read as the chosen one.
+	const ETerritoryInteractionState Next = (bIsPressedCard || bIsSelectedCard)
+		? ETerritoryInteractionState::Active
+		: bIsHoveredCard ? ETerritoryInteractionState::Hovered : ETerritoryInteractionState::Normal;
+
+	if (Next != InteractionState)
+	{
+		SetCardInteractionState(Next);
+	}
 }
 
 void UTerritoryRelationshipCardWidget::RefreshCard()

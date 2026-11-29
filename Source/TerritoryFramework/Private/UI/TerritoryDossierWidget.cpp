@@ -1,4 +1,4 @@
-﻿#include "UI/TerritoryDossierWidget.h"
+#include "UI/TerritoryDossierWidget.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
@@ -11,6 +11,8 @@
 #include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
 #include "Components/VerticalBox.h"
+#include "Components/Widget.h"
+#include "Components/WidgetSwitcherSlot.h"
 #include "Components/WrapBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Subsystems/TerritoryAchievementSubsystem.h"
@@ -149,17 +151,31 @@ void UTerritoryDossierWidget::UpdateDashboardResponsiveness()
 	{
 		DashboardBottomRow->SetVisibility(PreviewVisibility);
 	}
+	// The sidebar gives up width before the timeline does: its labels wrap either way, while a
+	// timeline that loses its width stops being scannable. Three tiers rather than two, because
+	// a 780 px window is neither a wide dashboard nor a phone.
+	float SidebarWidthForWidth = NarrowSidebarWidth;
+	if (bSeatsPreviews)
+	{
+		SidebarWidthForWidth = SidebarWidth;
+	}
+	else if (PixelWidth >= MediumSidebarMinimumWidth)
+	{
+		SidebarWidthForWidth = MediumSidebarWidth;
+	}
+	else if (PixelWidth >= DashboardPreviewMinimumWidth * 0.6f)
+	{
+		SidebarWidthForWidth = CompactSidebarWidth;
+	}
 	if (SidebarSize)
 	{
-		// The sidebar loses width before the timeline does: the labels wrap to two lines either
-		// way, and the compact label column keeps the events readable in a small window.
-		SidebarSize->SetWidthOverride(bSeatsPreviews ? SidebarWidth : CompactSidebarWidth);
+		SidebarSize->SetWidthOverride(SidebarWidthForWidth);
 	}
 
 	UE_LOG(LogTerritory, Display,
 		TEXT("[Dossier] screen width %.0f px (panel %.0f): previews %s, sidebar %.0f."),
 		PixelWidth, GetCachedGeometry().GetAbsoluteSize().X, bSeatsPreviews ? TEXT("shown") : TEXT("hidden"),
-		bSeatsPreviews ? SidebarWidth : CompactSidebarWidth);
+		SidebarWidthForWidth);
 }
 
 void UTerritoryDossierWidget::ApplyTypeScale()
@@ -1431,8 +1447,35 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryDossierWidget::FilterRelatio
 	return Filtered;
 }
 
+void UTerritoryDossierWidget::StyleRelationshipsPage()
+{
+	// The relationships page is the tallest drawer page. While the switcher centred it, the
+	// page's first line was drawn above its own slot - over the tab row - and the rows below it
+	// overlapped. Pinning the slot to Fill makes the page start where the switcher starts, and
+	// clipping keeps anything that still does not fit inside the page instead of on its
+	// neighbours.
+	UWidget* Page = DossierSwitcher
+		? DossierSwitcher->GetWidgetAtIndex(GetSwitcherIndexForDrawer(ETerritoryDossierDrawer::Relationships))
+		: nullptr;
+
+	if (!Page)
+	{
+		return;
+	}
+
+	Page->SetClipping(EWidgetClipping::ClipToBounds);
+
+	if (UWidgetSwitcherSlot* SwitcherSlot = Cast<UWidgetSwitcherSlot>(Page->Slot))
+	{
+		SwitcherSlot->SetHorizontalAlignment(HAlign_Fill);
+		SwitcherSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+}
+
 void UTerritoryDossierWidget::RefreshRelationshipsPage()
 {
+	StyleRelationshipsPage();
+
 	const TArray<FTerritoryRelationshipSubjectView> AllRows = UTerritoryRelationshipLibrary::BuildSubjectRows(this);
 	const TArray<FTerritoryRelationshipSubjectView> Rows = FilterRelationshipRows(AllRows);
 
@@ -1781,8 +1824,16 @@ void UTerritoryDossierWidget::StyleRelationshipDetail()
 			ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		}
 	}
-	RelDetailProfileText->SetAutoWrapText(true);
-	RelDetailRoleText->SetAutoWrapText(true);
+	// The authored skin is free to drop these lines: the widget-building code below wraps
+	// every text block anyway, and a missing optional binding must never be dereferenced.
+	if (RelDetailProfileText)
+	{
+		RelDetailProfileText->SetAutoWrapText(true);
+	}
+	if (RelDetailRoleText)
+	{
+		RelDetailRoleText->SetAutoWrapText(true);
+	}
 
 	// Everything inside the panel wraps and stays inside it: an automatic slot grows to the
 	// longest line it is handed, so one unwrapped caption is enough to paint over the rows
@@ -1941,6 +1992,20 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 	{
 		DetailPage->SetRelationshipDetail(Found ? *Found : FTerritoryRelationshipSubjectView(), DetailMemories, DetailConsequences);
 		DetailPage->ShowRelationshipDetail();
+
+		// The legacy nodes stay in the tree for shells that carry no page class, but with the
+		// page present they would draw a second, denser copy of the same reading underneath it:
+		// two columns of the same text is exactly how a short panel ends up looking broken.
+		if (RelationshipsDetailStack)
+		{
+			for (UWidget* Child : RelationshipsDetailStack->GetAllChildren())
+			{
+				if (Child && Child != DetailPage)
+				{
+					Child->SetVisibility(ESlateVisibility::Collapsed);
+				}
+			}
+		}
 	}
 
 	if (RelDetailNameText)
@@ -2260,8 +2325,6 @@ void UTerritoryDossierWidget::HandleRelationshipFilterClicked(ETerritoryRelation
 
 void UTerritoryDossierWidget::HandleRelationshipCardSelected(FGuid SubjectId)
 {
-	bRelationshipDetailDismissed = false;
-	SelectedRelationshipSubject = SubjectId;
 	// Picking somebody is the opposite of dismissing the panel.
 	bRelationshipDetailDismissed = false;
 	SelectedRelationshipSubject = SubjectId;

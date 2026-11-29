@@ -696,17 +696,20 @@ private:
 	float LastDashboardWidth = -1.f;
 
 	/**
-	 * Screen width below which the dashboard shows the timeline alone. The previews are the
-	 * point of the screen, so the bar is deliberately low: the timeline row wraps its text and
-	 * the three columns stay legible well below a 720p window, and hiding the panels is a worse
-	 * answer than a cramped timeline. Measured in the same pixels the viewport and the painted
-	 * widget report, taking whichever is larger so the decision cannot feed on itself.
+	 * Screen width below which the dashboard keeps its previews. Three columns plus the sidebar
+	 * need real room: below this the previews are collapsed and the timeline takes the width,
+	 * because a squeezed third column reads worse than no third column. Measured in the same
+	 * pixels the viewport and the painted widget report, taking whichever is larger so the
+	 * decision cannot feed on itself.
 	 */
-	static constexpr float DashboardPreviewMinimumWidth = 640.f;
+	static constexpr float DashboardPreviewMinimumWidth = 1100.f;
 
-	/** Sidebar width on a wide screen, and the narrower one the compact layout uses. */
+	/** Sidebar width per tier: a wide screen, a laptop window, and a half-screen viewport. */
 	static constexpr float SidebarWidth = 320.f;
 	static constexpr float CompactSidebarWidth = 272.f;
+	static constexpr float MediumSidebarWidth = 224.f;
+	static constexpr float NarrowSidebarWidth = 168.f;
+	static constexpr float MediumSidebarMinimumWidth = 900.f;
 
 	/**
 	 * Fills CollectiblesGrid from the collectible authority: the authored set joined with the
@@ -868,6 +871,9 @@ private:
 	 * story line are secondary, and the aside captions are labels rather than prose.
 	 */
 	void StyleRelationshipDetail();
+
+	/** Pin the relationship page into its switcher slot so its header cannot draw over the tabs. */
+	void StyleRelationshipsPage();
 
 	/** Latches the narrow-screen arrangement so the refresh does not reparent every tick. */
 	bool bAsideStackedNarrow = false;

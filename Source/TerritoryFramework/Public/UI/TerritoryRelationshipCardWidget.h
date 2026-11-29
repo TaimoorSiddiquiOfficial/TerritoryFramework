@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/IUserObjectListEntry.h"
+#include "UI/TerritoryInteractionState.h"
 #include "UI/TerritoryRelationshipTypes.h"
 
 #include "TerritoryRelationshipCardWidget.generated.h"
@@ -14,6 +15,7 @@ class UImage;
 class UProgressBar;
 class UTextBlock;
 class UNarrativeCommonButtonBase;
+class UWidgetAnimation;
 
 /** A card was picked in the directory. The page opens that person's detail panel. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTerritoryRelationshipCardSelected, FGuid, SubjectId);
@@ -83,6 +85,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
 	void RequestRelationshipSelection();
 
+	/**
+	 * Draws the card in one of its three authored button states.
+	 *
+	 * The card's own button reports hover and press, and a page that wants to show a card as
+	 * chosen asks for Active. Colour still comes from the band; the states only add motion, so a
+	 * card authored without the sequences simply does not move.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void SetCardInteractionState(ETerritoryInteractionState State);
+
+	/** The state the card is currently drawn in. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	ETerritoryInteractionState GetCardInteractionState() const { return InteractionState; }
+
 	//~ Begin IUserObjectListEntry
 	/** A virtualized list hands the card its row through this instead of InitializeRelationshipCard. */
 	virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
@@ -118,6 +134,16 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> StandingValueText;
 
+	/** The three authored button-state sequences; a card authored without them still works. */
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> NormalStateAnimation;
+
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> HoverStateAnimation;
+
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> ActiveStateAnimation;
+
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UNarrativeCommonButtonBase> SelectButton;
 
@@ -139,6 +165,21 @@ private:
 
 	/** True while this card is the one the detail panel shows. */
 	bool bIsSelectedCard = false;
+
+	/** The card's own button reports hover and press; the card turns that into a state. */
+	void HandleSelectButtonHovered();
+	void HandleSelectButtonUnhovered();
+	void HandleSelectButtonPressed();
+	void HandleSelectButtonReleased();
+
+	/** Pick the sequence that matches hover, press and selection, and play it once. */
+	void RefreshInteractionState();
+
+	ETerritoryInteractionState InteractionState = ETerritoryInteractionState::Normal;
+
+	bool bIsHoveredCard = false;
+
+	bool bIsPressedCard = false;
 
 	/** The in-flight portrait request, cancelled when the card goes away. */
 	TSharedPtr<struct FStreamableHandle> PortraitHandle;

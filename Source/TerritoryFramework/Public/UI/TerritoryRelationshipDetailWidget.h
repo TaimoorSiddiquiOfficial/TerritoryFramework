@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Core/TerritoryStandingTypes.h"
+#include "UI/TerritoryInteractionState.h"
 #include "UI/TerritoryRelationshipTypes.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
 #include "Blueprint/UserWidget.h"
@@ -14,6 +15,7 @@ class UHorizontalBox;
 class UImage;
 class UProgressBar;
 class UTextBlock;
+class UWidgetAnimation;
 class UVerticalBox;
 class UTerritoryRelationshipConsequenceRowWidget;
 class UTerritoryRelationshipMemoryEntryWidget;
@@ -66,6 +68,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
 	bool HasRelationshipSubject() const { return Subject.SubjectId.IsValid(); }
 
+	/**
+	 * Draws the page's Back button in one of its three authored states.
+	 *
+	 * The page owns the states rather than the shared button asset: a hover lift that only the
+	 * Dossier's detail page wants must not change every button in the game.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
+	void SetDetailInteractionState(ETerritoryInteractionState State);
+
+	/** The state the Back button is currently drawn in. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	ETerritoryInteractionState GetDetailInteractionState() const { return InteractionState; }
+
 	/** Raised when the player presses Back. The Dossier decides what Back means. */
 	UPROPERTY(BlueprintAssignable, Category = "Territory|Relationships")
 	FOnTerritoryRelationshipDetailBackRequested OnBackRequested;
@@ -91,6 +106,31 @@ protected:
 
 	UFUNCTION()
 	void HandleBackClicked();
+
+	/** The three authored button-state sequences; a page authored without them still works. */
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> NormalStateAnimation;
+
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> HoverStateAnimation;
+
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> ActiveStateAnimation;
+
+	/** The Back button reports hover and press; the page turns that into a state. */
+	void HandleBackButtonHovered();
+	void HandleBackButtonUnhovered();
+	void HandleBackButtonPressed();
+	void HandleBackButtonReleased();
+
+	/** Pick the sequence that matches hover and press, and play it once. */
+	void RefreshInteractionState();
+
+	ETerritoryInteractionState InteractionState = ETerritoryInteractionState::Normal;
+
+	bool bIsHoveredButton = false;
+
+	bool bIsPressedButton = false;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> NameText;

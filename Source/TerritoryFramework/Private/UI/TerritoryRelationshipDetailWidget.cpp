@@ -16,6 +16,7 @@
 #include "UI/TerritoryRelationshipConsequenceRowWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryRelationshipMemoryEntryWidget.h"
+#include "UI/TerritoryInteractionAnimation.h"
 #include "UI/TerritoryRelationshipMeterWidget.h"
 
 #define LOCTEXT_NAMESPACE "TerritoryRelationshipDetail"
@@ -52,6 +53,10 @@ void UTerritoryRelationshipDetailWidget::NativeConstruct()
 	if (BackButton)
 	{
 		BackButton->OnClicked().AddUObject(this, &UTerritoryRelationshipDetailWidget::HandleBackClicked);
+		BackButton->OnHovered().AddUObject(this, &UTerritoryRelationshipDetailWidget::HandleBackButtonHovered);
+		BackButton->OnUnhovered().AddUObject(this, &UTerritoryRelationshipDetailWidget::HandleBackButtonUnhovered);
+		BackButton->OnPressed().AddUObject(this, &UTerritoryRelationshipDetailWidget::HandleBackButtonPressed);
+		BackButton->OnReleased().AddUObject(this, &UTerritoryRelationshipDetailWidget::HandleBackButtonReleased);
 	}
 }
 
@@ -60,6 +65,10 @@ void UTerritoryRelationshipDetailWidget::NativeDestruct()
 	if (BackButton)
 	{
 		BackButton->OnClicked().RemoveAll(this);
+		BackButton->OnHovered().RemoveAll(this);
+		BackButton->OnUnhovered().RemoveAll(this);
+		BackButton->OnPressed().RemoveAll(this);
+		BackButton->OnReleased().RemoveAll(this);
 	}
 
 	Super::NativeDestruct();
@@ -96,6 +105,63 @@ void UTerritoryRelationshipDetailWidget::RequestBack()
 void UTerritoryRelationshipDetailWidget::HandleBackClicked()
 {
 	OnBackRequested.Broadcast();
+}
+
+void UTerritoryRelationshipDetailWidget::SetDetailInteractionState(ETerritoryInteractionState State)
+{
+	InteractionState = State;
+
+	UWidgetAnimation* Animation = nullptr;
+	switch (State)
+	{
+	case ETerritoryInteractionState::Hovered:
+		Animation = HoverStateAnimation;
+		break;
+	case ETerritoryInteractionState::Active:
+		Animation = ActiveStateAnimation;
+		break;
+	default:
+		Animation = NormalStateAnimation;
+		break;
+	}
+
+	PlayTerritoryInteractionAnimation(this, Animation);
+}
+
+void UTerritoryRelationshipDetailWidget::HandleBackButtonHovered()
+{
+	bIsHoveredButton = true;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipDetailWidget::HandleBackButtonUnhovered()
+{
+	bIsHoveredButton = false;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipDetailWidget::HandleBackButtonPressed()
+{
+	bIsPressedButton = true;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipDetailWidget::HandleBackButtonReleased()
+{
+	bIsPressedButton = false;
+	RefreshInteractionState();
+}
+
+void UTerritoryRelationshipDetailWidget::RefreshInteractionState()
+{
+	const ETerritoryInteractionState Next = bIsPressedButton
+		? ETerritoryInteractionState::Active
+		: bIsHoveredButton ? ETerritoryInteractionState::Hovered : ETerritoryInteractionState::Normal;
+
+	if (Next != InteractionState)
+	{
+		SetDetailInteractionState(Next);
+	}
 }
 
 void UTerritoryRelationshipDetailWidget::RefreshDetail()
@@ -348,6 +414,14 @@ void UTerritoryRelationshipDetailWidget::RefreshDetail()
 		// The label lives here, not in the asset: the Dossier's other buttons are set the same
 		// way, so a shell edit cannot leave a placeholder on screen.
 		BackButton->SetButtonText(LOCTEXT("DetailBackButton", "Back to the directory"));
+		// A full-width bar reads as the page's primary action; this is navigation, so it sits at
+		// the bottom left at its natural size.
+		if (UVerticalBoxSlot* BackSlot = Cast<UVerticalBoxSlot>(BackButton->Slot))
+		{
+			BackSlot->SetHorizontalAlignment(HAlign_Left);
+			BackSlot->SetVerticalAlignment(VAlign_Center);
+			BackSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 4.f));
+		}
 	}
 
 	if (ConsequencesHeaderText)
