@@ -16,6 +16,8 @@
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryDisguiseSubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+
+#include "Core/TerritorySubjectLibrary.h"
 #include "NarrativeStableActor.h"
 #include "Core/TerritoryDiplomacyTypes.h"
 #include "UnrealFramework/NarrativeGameState.h"
@@ -1839,8 +1841,8 @@ void UTerritoryControlSubsystem::RecordStealthExposedEvidence(ATerritoryVolume& 
 	// The observer caused the exposure, so its faction is the acting side. The infiltrator is the
 	// subject only when it carries a durable identity; player characters have none, and the row
 	// still stands through the acting faction and the source Territory.
-	FGuid SubjectId;
-	if (Target.GetClass()->ImplementsInterface(UNarrativeStableActor::StaticClass()))
+	FGuid SubjectId = UTerritorySubjectLibrary::ResolveAuthoredSubjectId(this, &Target);
+	if (!SubjectId.IsValid() && Target.GetClass()->ImplementsInterface(UNarrativeStableActor::StaticClass()))
 	{
 		SubjectId = INarrativeStableActor::Execute_GetActorGUID(&Target);
 	}

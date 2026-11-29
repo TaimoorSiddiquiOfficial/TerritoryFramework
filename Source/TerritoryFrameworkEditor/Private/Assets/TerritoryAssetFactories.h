@@ -194,6 +194,14 @@ public:
 };
 
 UCLASS(hidecategories=Object)
+class UTerritoryRelationshipConsequenceSetFactory : public UTerritoryAssetFactoryBase
+{
+	GENERATED_BODY()
+public:
+	UTerritoryRelationshipConsequenceSetFactory();
+};
+
+UCLASS(hidecategories=Object)
 class UTerritoryUpgradeBalanceProfileFactory : public UTerritoryAssetFactoryBase
 {
 	GENERATED_BODY()

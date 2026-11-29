@@ -12,6 +12,7 @@
 #include "Core/TerritoryCollectibleDefinition.h"
 #include "Core/TerritoryAchievementDefinition.h"
 #include "Core/TerritorySubjectDefinition.h"
+#include "UI/TerritoryRelationshipConsequenceSet.h"
 #include "Core/TerritoryFloorVolume.h"
 #include "Core/TerritoryDisguiseProfile.h"
 #include "Core/TerritoryGuardCharacter.h"
@@ -175,6 +176,11 @@ UTerritorySubjectDefinitionFactory::UTerritorySubjectDefinitionFactory()
 UTerritorySubjectRegistryFactory::UTerritorySubjectRegistryFactory()
 {
 	InitializeFor(UTerritorySubjectRegistry::StaticClass());
+}
+
+UTerritoryRelationshipConsequenceSetFactory::UTerritoryRelationshipConsequenceSetFactory()
+{
+	InitializeFor(UTerritoryRelationshipConsequenceSet::StaticClass());
 }
 
 UTerritoryQuestCascadeRecipeFactory::UTerritoryQuestCascadeRecipeFactory()

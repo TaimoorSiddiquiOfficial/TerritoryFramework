@@ -138,6 +138,38 @@ UTerritorySubjectDefinition* UTerritorySubjectRegistry::FindSubject(const FGuid&
 	return nullptr;
 }
 
+UTerritorySubjectDefinition* UTerritorySubjectRegistry::FindSubjectByProfile(const UNPCDefinition* Profile) const
+{
+	if (!Profile)
+	{
+		return nullptr;
+	}
+
+	for (const TSoftObjectPtr<UTerritorySubjectDefinition>& Entry : Subjects)
+	{
+		UTerritorySubjectDefinition* Subject = Entry.Get() ? Entry.Get() : Entry.LoadSynchronous();
+		if (!Subject)
+		{
+			continue;
+		}
+
+		// Compare the resolved profile, not the soft path: a project may author the same profile
+		// through two different path spellings and still mean one person.
+		if (Subject->GetNPCProfile() == Profile)
+		{
+			return Subject;
+		}
+	}
+
+	return nullptr;
+}
+
+FGuid UTerritorySubjectRegistry::ResolveSubjectIdForProfile(const UNPCDefinition* Profile) const
+{
+	const UTerritorySubjectDefinition* Subject = FindSubjectByProfile(Profile);
+	return Subject ? Subject->SubjectId : FGuid();
+}
+
 int32 UTerritorySubjectRegistry::GetKnownSubjectCount() const
 {
 	TArray<UTerritorySubjectDefinition*> Loaded;

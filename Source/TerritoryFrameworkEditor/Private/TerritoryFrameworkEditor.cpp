@@ -6,6 +6,7 @@
 #include "Core/TerritoryCollectibleDefinition.h"
 #include "Core/TerritoryAchievementDefinition.h"
 #include "Core/TerritorySubjectDefinition.h"
+#include "UI/TerritoryRelationshipConsequenceSet.h"
 #include "Core/TerritoryFloorVolume.h"
 #include "Core/TerritoryGuardSpawnPoint.h"
 #include "Core/TerritoryDeveloperSettings.h"
@@ -887,6 +888,13 @@ void FTerritoryFrameworkEditorModule::RegisterTerritoryAssetTypes()
 			"The campaign's list of known people, so the Dossier prints \"Captain Riaz\" instead of an id. Authoring a registry is optional: without one, ids are shown."),
 		RelationshipMenu,
 		FColor(186, 132, 96));
+	Register(
+		UTerritoryRelationshipConsequenceSet::StaticClass(),
+		LOCTEXT("TerritoryRelationshipConsequenceAsset", "Relationship Consequence Set"),
+		LOCTEXT("TerritoryRelationshipConsequenceDescription",
+			"What a relationship band means for the player, written per band. This is content, not a rules engine: the Dossier prints these lines and gameplay systems stay off."),
+		RelationshipMenu,
+		FColor(198, 160, 118));
 }
 
 void FTerritoryFrameworkEditorModule::UnregisterTerritoryAssetTypes()

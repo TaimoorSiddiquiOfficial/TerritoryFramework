@@ -197,6 +197,18 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipSubjectView
 	 */
 	FText ProfileText;
 
+	/** True when the campaign authored this person, which is what makes the row a named one. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bAuthored = false;
+
+	/** True for a row that counts unnamed people instead of standing for one of them. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	bool bRolledUp = false;
+
+	/** How many people a rolled-up row stands for (one for a named row). */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 RolledUpSubjectCount = 0;
+
 	/**
 	 * The separate axes this person's recorded choices have moved, accumulated from the
 	 * standing window. `Dimensions.bRecorded` is false when no authored choice ever declared
@@ -225,6 +237,26 @@ enum class ETerritoryRelationshipFilter : uint8
 };
 
 /** The four counters above the directory: honest counts of what the page can see. */
+/**
+ * How the directory treats people nobody authored as a Territory Subject.
+ *
+ * Fighting a faction's guards produces one fact per guard; without a policy the page fills with
+ * anonymous rows and the named characters the story cares about are buried. A project decides here
+ * whether those people are listed individually, counted together, or left out of the page.
+ */
+UENUM(BlueprintType)
+enum class ETerritoryUnnamedSubjectPolicy : uint8
+{
+	/** Every subject with a fact gets its own row. Useful for debugging a producer. */
+	ShowAll,
+
+	/** Unnamed people are counted in one row per kind of fact they left behind. */
+	RollUp,
+
+	/** Only authored subjects appear; unnamed people still count in the ledger and the previews. */
+	Hide
+};
+
 USTRUCT(BlueprintType)
 struct TERRITORYFRAMEWORK_API FTerritoryRelationshipDirectorySummary
 {
@@ -253,6 +285,14 @@ struct TERRITORYFRAMEWORK_API FTerritoryRelationshipDirectorySummary
 	/** Subjects with a fact but no recorded choice yet. */
 	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
 	int32 UnrecordedCount = 0;
+
+	/** People the registry authored, whether or not they are currently shown. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 NamedCount = 0;
+
+	/** People with facts but no authored identity: counted in a roll-up row or hidden entirely. */
+	UPROPERTY(BlueprintReadOnly, Category = "Territory|Relationships")
+	int32 UnnamedCount = 0;
 };
 
 /** One remembered event on a subject's detail panel: a ledger row, read-only. */

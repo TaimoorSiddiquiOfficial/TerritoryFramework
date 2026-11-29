@@ -37,6 +37,16 @@ public:
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Subject Rows"))
 	static TArray<FTerritoryRelationshipSubjectView> BuildSubjectRows(const UObject* WorldContextObject);
 
+	/**
+	 * The same list with an explicit policy for people nobody authored.
+	 *
+	 * Callers that want today's raw rows (a test, a debug view) pass ShowAll; the Dossier passes the
+	 * project's configured policy so a guard skirmish cannot bury the named characters.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Rows For Policy"))
+	static TArray<FTerritoryRelationshipSubjectView> BuildSubjectRowsForPolicy(const UObject* WorldContextObject, ETerritoryUnnamedSubjectPolicy Policy);
+
 	/** Honest counts plus the two readiness flags the page needs. */
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Get Relationship Summary"))
@@ -51,6 +61,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Directory Summary"))
 	static FTerritoryRelationshipDirectorySummary BuildDirectorySummary(const UObject* WorldContextObject);
+
+	/**
+	 * The same summary under an explicit policy, so the counts match the rows the page draws.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Directory Summary For Policy"))
+	static FTerritoryRelationshipDirectorySummary BuildDirectorySummaryForPolicy(const UObject* WorldContextObject, ETerritoryUnnamedSubjectPolicy Policy);
+
+	/** Applies the policy in place and marks every row as authored or not. */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
+		meta = (WorldContext = "WorldContextObject", DisplayName = "Apply Unnamed Subject Policy"))
+	static void ApplyUnnamedSubjectPolicy(const UObject* WorldContextObject,
+		UPARAM(ref) TArray<FTerritoryRelationshipSubjectView>& Rows, ETerritoryUnnamedSubjectPolicy Policy);
 
 	/**
 	 * What the campaign remembers about one person, newest first, capped by Limit (0 = all).

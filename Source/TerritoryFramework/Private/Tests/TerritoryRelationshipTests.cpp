@@ -132,7 +132,7 @@ bool FTerritoryRelationshipRowsTest::RunTest(const FString& Parameters)
 		HeroesRow->Reputation, World->GetSubsystem<UTerritoryDiplomacySubsystem>()->GetReputation(Heroes));
 
 	const TArray<FTerritoryRelationshipSubjectView> Subjects =
-		UTerritoryRelationshipLibrary::BuildSubjectRows(World);
+		UTerritoryRelationshipLibrary::BuildSubjectRowsForPolicy(World, ETerritoryUnnamedSubjectPolicy::ShowAll);
 	TestEqual(TEXT("One row per subject identity"), Subjects.Num(), 2);
 
 	const FTerritoryRelationshipSubjectView* GuardRow = Subjects.FindByPredicate(

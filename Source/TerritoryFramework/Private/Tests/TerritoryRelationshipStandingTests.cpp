@@ -623,7 +623,7 @@ bool FTerritoryRelationshipDirectoryReadModelTest::RunTest(const FString& Parame
 		FText::FromString(TEXT("Robbed the stall")), FTerritoryStandingDimensions()).bSuccess);
 
 	const FTerritoryRelationshipDirectorySummary Summary =
-		UTerritoryRelationshipLibrary::BuildDirectorySummary(World);
+		UTerritoryRelationshipLibrary::BuildDirectorySummaryForPolicy(World, ETerritoryUnnamedSubjectPolicy::ShowAll);
 	TestTrue(TEXT("The reader can answer"), Summary.bKnown);
 	TestEqual(TEXT("Three people are known"), Summary.KnownCount, 3);
 	TestEqual(TEXT("One of them is at the trusted cut"), Summary.TrustedCount, 1);
@@ -631,7 +631,7 @@ bool FTerritoryRelationshipDirectoryReadModelTest::RunTest(const FString& Parame
 	TestEqual(TEXT("One of them is a rival"), Summary.RivalCount, 1);
 	TestEqual(TEXT("One has facts but no recorded choice"), Summary.UnrecordedCount, 1);
 
-	const TArray<FTerritoryRelationshipSubjectView> Rows = UTerritoryRelationshipLibrary::BuildSubjectRows(World);
+	const TArray<FTerritoryRelationshipSubjectView> Rows = UTerritoryRelationshipLibrary::BuildSubjectRowsForPolicy(World, ETerritoryUnnamedSubjectPolicy::ShowAll);
 	TestEqual(TEXT("One row per person"), Rows.Num(), 3);
 	for (const FTerritoryRelationshipSubjectView& Row : Rows)
 	{

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "Engine/DeveloperSettings.h"
 #include "GameplayTagContainer.h"
+#include "UI/TerritoryRelationshipTypes.h"
 #include "TerritoryDeveloperSettings.generated.h"
 
 class UNarrativeCommonButtonBase;
@@ -399,6 +401,17 @@ public:
 	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category = "Territory|UI|Relationships",
 		meta = (DisplayName = "Subject Registry"))
 	TSoftObjectPtr<UTerritorySubjectRegistry> SubjectRegistry;
+
+	/**
+	 * How the Dossier lists people nobody authored as a Territory Subject.
+	 *
+	 * The default hides them: a skirmish with a faction's guards should not turn the relationship
+	 * page into a roster of anonymous spawns, and anyone the story wants shown is an authored
+	 * subject. RollUp keeps the numbers in one row per kind of fact; ShowAll is for debugging.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadOnly, Category = "Territory|UI|Relationships",
+		meta = (DisplayName = "Unnamed People In The Directory"))
+	ETerritoryUnnamedSubjectPolicy RelationshipUnnamedPolicy = ETerritoryUnnamedSubjectPolicy::Hide;
 
 	/**
 	 * Optional: what each relationship band means for the player, in the project's own words.

@@ -34,6 +34,8 @@
 #include "Core/TerritoryDeveloperSettings.h"
 #include "Core/TerritoryEvidenceTags.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+
+#include "Core/TerritorySubjectLibrary.h"
 #include "NarrativeStableActor.h"
 #include "AI/NPCDefinition.h"
 #include "AI/NarrativeCharacterSubsystem.h"
@@ -2809,11 +2811,16 @@ void ATerritoryVolume::RecordGuardKilledEvidence(AActor* KilledActor, AActor* Ki
 		World->GetSubsystem<UTerritoryEvidenceLedgerSubsystem>();
 	if (!Ledger) return;
 
-	// Durable subject: the defender's stable GUID. A defender without one (a transient
-	// summon rather than a saved guard) has no identity a reload could restore, so the
-	// fact would become unattributable later and is deliberately not recorded.
-	if (!KilledActor->GetClass()->ImplementsInterface(UNarrativeStableActor::StaticClass())) return;
-	const FGuid DefenderGuid = INarrativeStableActor::Execute_GetActorGUID(KilledActor);
+	// An authored person is one subject however many times they spawn, so a named defender is
+	// stamped with their subject id. A guard nobody named falls back to the durable actor GUID; a
+	// defender with neither (a transient summon rather than a saved guard) has no identity a reload
+	// could restore, so the fact would become unattributable later and is deliberately not recorded.
+	FGuid DefenderGuid = UTerritorySubjectLibrary::ResolveAuthoredSubjectId(this, KilledActor);
+	if (!DefenderGuid.IsValid())
+	{
+		if (!KilledActor->GetClass()->ImplementsInterface(UNarrativeStableActor::StaticClass())) return;
+		DefenderGuid = INarrativeStableActor::Execute_GetActorGUID(KilledActor);
+	}
 	if (!DefenderGuid.IsValid()) return;
 
 	// Kill credit belongs to the killer's faction when it is resolvable. An environmental or

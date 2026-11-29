@@ -23,6 +23,8 @@
 #include "Subsystems/TerritoryControlSubsystem.h"
 #include "Subsystems/TerritoryDiplomacySubsystem.h"
 #include "Subsystems/TerritoryEvidenceLedgerSubsystem.h"
+
+#include "Core/TerritorySubjectLibrary.h"
 #include "Subsystems/TerritoryRegistrySubsystem.h"
 #include "UnrealFramework/NarrativeGameState.h"
 #include "UnrealFramework/NarrativePlayerController.h"
@@ -3033,7 +3035,13 @@ void UTerritoryCounterAttackSubsystem::RecordAttackerKilledEvidence(
 	if (!Ledger) return;
 	// The ledger deliberately accepts records before it reports readiness, and this callback only
 	// runs after the casualty was committed, so the fact is never gated on a later lifecycle step.
-	const FGuid ParticipantGUID = Participant.GetActorGUID_Implementation();
+	// A named attacker is the same subject in every assault they join; everyone else keeps their
+	// own durable id, which is what the assault bookkeeping already tracks them by.
+	FGuid ParticipantGUID = UTerritorySubjectLibrary::ResolveAuthoredSubjectId(this, &Participant);
+	if (!ParticipantGUID.IsValid())
+	{
+		ParticipantGUID = Participant.GetActorGUID_Implementation();
+	}
 	if (!ParticipantGUID.IsValid()) return;
 
 	FTerritoryEvidenceRecord Record;

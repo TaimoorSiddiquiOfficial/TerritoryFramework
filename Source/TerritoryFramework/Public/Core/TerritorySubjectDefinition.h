@@ -68,6 +68,16 @@ public:
 	 * Narrative Pro 2.5 does not reference quests from UNPCDefinition; quests arrive through
 	 * dialogue and quest assets, so this bridge deliberately does not claim to list them.
 	 */
+	/**
+	 * Keep this person out of the Dossier directory while still letting their facts count.
+	 *
+	 * A walk-on character the story never wants listed (a shopkeeper the player meets once) can be
+	 * authored as a subject for its id and hidden from the page in the same asset.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Territory|Subject",
+		meta = (DisplayName = "Hidden From The Dossier"))
+	bool bHideFromDirectory = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Territory|Subject",
 		meta = (DisplayName = "Narrative NPC Profile", AllowAbstract = "false"))
 	TSoftObjectPtr<class UNPCDefinition> NPCProfile;
@@ -125,6 +135,19 @@ public:
 	/** How many authored subjects count toward the list a page can show. */
 	UFUNCTION(BlueprintPure, Category = "Territory|Subject")
 	int32 GetKnownSubjectCount() const;
+
+	/**
+	 * The authored subject that claims this NPC definition, or null.
+	 *
+	 * This is the reverse of a subject's NPC profile, and it is what turns an NPC actor into a
+	 * stable subject id: every spawn of the same definition resolves to the same authored person.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Subject")
+	UTerritorySubjectDefinition* FindSubjectByProfile(const class UNPCDefinition* Profile) const;
+
+	/** The stable id a producer should stamp for this NPC definition, or an invalid id. */
+	UFUNCTION(BlueprintPure, Category = "Territory|Subject")
+	FGuid ResolveSubjectIdForProfile(const class UNPCDefinition* Profile) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

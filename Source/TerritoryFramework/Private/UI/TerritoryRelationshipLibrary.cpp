@@ -1,6 +1,8 @@
 // Copyright HOP TRENDY. All rights reserved.
 
 #include "UI/TerritoryRelationshipLibrary.h"
+
+#include "Core/TerritorySubjectLibrary.h"
 #include "UI/TerritoryRelationshipConsequenceSet.h"
 
 #define LOCTEXT_NAMESPACE "TerritoryRelationshipLibrary"
@@ -226,7 +228,18 @@ TArray<FTerritoryRelationshipFactionView> UTerritoryRelationshipLibrary::BuildFa
 	return Rows;
 }
 
-TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSubjectRows(const UObject* WorldContextObject)
+TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSubjectRows(
+	const UObject* WorldContextObject)
+{
+	const UTerritoryDeveloperSettings* Settings = GetDefault<UTerritoryDeveloperSettings>();
+	const ETerritoryUnnamedSubjectPolicy Policy = Settings
+		? Settings->RelationshipUnnamedPolicy
+		: ETerritoryUnnamedSubjectPolicy::Hide;
+
+	return BuildSubjectRowsForPolicy(WorldContextObject, Policy);
+}
+
+TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSubjectRowsForPolicy(const UObject* WorldContextObject, ETerritoryUnnamedSubjectPolicy Policy)
 {
 	TArray<FTerritoryRelationshipSubjectView> Rows;
 
@@ -362,6 +375,8 @@ TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSu
 		return LatestA > LatestB;
 	});
 
+	ApplyUnnamedSubjectPolicy(WorldContextObject, Rows, Policy);
+
 	return Rows;
 }
 
@@ -388,7 +403,9 @@ FTerritoryRelationshipSummary UTerritoryRelationshipLibrary::GetSummary(const UO
 	if (Summary.bFactsKnown)
 	{
 		Summary.FactionCount = BuildFactionRows(WorldContextObject).Num();
-		Summary.SubjectCount = BuildSubjectRows(WorldContextObject).Num();
+		// How many people the authorities know. The directory's policy decides which of them are
+	// drawn, never how many were met, so this count ignores the presentation policy on purpose.
+	Summary.SubjectCount = BuildSubjectRowsForPolicy(WorldContextObject, ETerritoryUnnamedSubjectPolicy::ShowAll).Num();
 
 		for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
 		{
@@ -489,15 +506,9 @@ TArray<FText> UTerritoryRelationshipLibrary::GetBandConsequences(const UObject* 
 
 UTerritorySubjectRegistry* UTerritoryRelationshipLibrary::GetSubjectRegistry(const UObject* WorldContextObject)
 {
-	// The registry is authored content, not world state, so it comes from the project's
-	// developer settings the same way the other authored references do.
-	const UTerritoryDeveloperSettings* Settings = GetDefault<UTerritoryDeveloperSettings>();
-	if (!Settings || Settings->SubjectRegistry.IsNull())
-	{
-		return nullptr;
-	}
-
-	return Settings->SubjectRegistry.LoadSynchronous();
+	// One door for the registry: the subject library owns how it is found (developer settings, or a
+	// fixture's override), so a page and a producer can never disagree about who is authored.
+	return UTerritorySubjectLibrary::GetSubjectRegistry(WorldContextObject);
 }
 
 FText UTerritoryRelationshipLibrary::ResolveSubjectName(const UObject* WorldContextObject, const FGuid& SubjectId)
@@ -565,6 +576,95 @@ TSoftObjectPtr<UTexture2D> UTerritoryRelationshipLibrary::GetSubjectPortrait(
 
 FTerritoryRelationshipDirectorySummary UTerritoryRelationshipLibrary::BuildDirectorySummary(const UObject* WorldContextObject)
 {
+	const UTerritoryDeveloperSettings* Settings = GetDefault<UTerritoryDeveloperSettings>();
+	const ETerritoryUnnamedSubjectPolicy Policy = Settings
+		? Settings->RelationshipUnnamedPolicy
+		: ETerritoryUnnamedSubjectPolicy::Hide;
+
+	return BuildDirectorySummaryForPolicy(WorldContextObject, Policy);
+}
+
+void UTerritoryRelationshipLibrary::ApplyUnnamedSubjectPolicy(const UObject* WorldContextObject,
+	TArray<FTerritoryRelationshipSubjectView>& Rows, ETerritoryUnnamedSubjectPolicy Policy)
+{
+	TSet<FGuid> AuthoredIds;
+	UTerritorySubjectLibrary::CollectAuthoredSubjectIds(WorldContextObject, AuthoredIds);
+
+	// Every row learns whether the campaign named its subject, whatever the policy then does with
+	// it: a card can badge a named person, and a test can assert the classification directly.
+	for (FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		Row.bAuthored = AuthoredIds.Contains(Row.SubjectId);
+	}
+
+	if (Policy == ETerritoryUnnamedSubjectPolicy::ShowAll)
+	{
+		return;
+	}
+
+	TArray<FTerritoryRelationshipSubjectView> Kept;
+	TArray<FTerritoryRelationshipSubjectView> RollUps;
+	TMap<FGameplayTag, int32> RollUpIndex;
+
+	for (const FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		if (Row.bAuthored)
+		{
+			Kept.Add(Row);
+			continue;
+		}
+
+		if (Policy == ETerritoryUnnamedSubjectPolicy::Hide)
+		{
+			// The ledger keeps their facts; the page simply does not list people nobody named.
+			continue;
+		}
+
+		// Roll up by the kind of fact they left behind: a guard skirmish is one line, not sixteen.
+		const FGameplayTag Key = Row.LastFactTag;
+		if (int32* Existing = RollUpIndex.Find(Key))
+		{
+			FTerritoryRelationshipSubjectView& Target = RollUps[*Existing];
+			Target.RolledUpSubjectCount += 1;
+			Target.FactCount += Row.FactCount;
+			Target.LastFactGameTimeSeconds = FMath::Max(Target.LastFactGameTimeSeconds, Row.LastFactGameTimeSeconds);
+			Target.SubjectName = FText::Format(
+				NSLOCTEXT("TerritoryRelationship", "UnnamedPeople", "{0} unnamed people  |  {1}"),
+				FText::AsNumber(Target.RolledUpSubjectCount), GetTagDisplayText(Key));
+			continue;
+		}
+
+		FTerritoryRelationshipSubjectView RollUp = Row;
+		RollUp.bRolledUp = true;
+		RollUp.RolledUpSubjectCount = 1;
+		// A roll-up stands for many people: its id is nobody's id and its standing cannot be read as
+		// one number, so the page says "unnamed" instead of inventing a relationship.
+		RollUp.SubjectId = FGuid();
+		RollUp.Standing = 0;
+		RollUp.bStandingKnown = false;
+		RollUp.Band = ETerritoryRelationshipBand::Unrecorded;
+		RollUp.BandText = TerritoryRelationshipPrivate::BandTextFor(ETerritoryRelationshipBand::Unrecorded);
+		RollUp.StandingFraction = 0.f;
+		RollUp.StandingChangeCount = 0;
+		RollUp.LastStandingReason = FText::GetEmpty();
+		RollUp.SubjectName = FText::Format(
+			NSLOCTEXT("TerritoryRelationship", "UnnamedPeople", "{0} unnamed people  |  {1}"),
+			FText::AsNumber(1), GetTagDisplayText(Key));
+		RollUpIndex.Add(Key, RollUps.Num());
+		RollUps.Add(RollUp);
+	}
+
+	Rows = Kept;
+	Rows.Append(RollUps);
+	Rows.Sort([](const FTerritoryRelationshipSubjectView& A, const FTerritoryRelationshipSubjectView& B)
+	{
+		return FMath::Max(A.LastFactGameTimeSeconds, A.LastStandingGameTimeSeconds)
+			> FMath::Max(B.LastFactGameTimeSeconds, B.LastStandingGameTimeSeconds);
+	});
+}
+
+FTerritoryRelationshipDirectorySummary UTerritoryRelationshipLibrary::BuildDirectorySummaryForPolicy(const UObject* WorldContextObject, ETerritoryUnnamedSubjectPolicy Policy)
+{
 	FTerritoryRelationshipDirectorySummary Summary;
 
 	const UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
@@ -608,11 +708,32 @@ FTerritoryRelationshipDirectorySummary UTerritoryRelationshipLibrary::BuildDirec
 	}
 
 	Summary.KnownCount = Subjects.Num();
+
+	TSet<FGuid> AuthoredIds;
+	UTerritorySubjectLibrary::CollectAuthoredSubjectIds(WorldContextObject, AuthoredIds);
+
 	for (const FGuid& SubjectId : Subjects)
 	{
 		const int32* Standing = Standings.Find(SubjectId);
 		const ETerritoryRelationshipBand Band = TerritoryRelationshipPrivate::BandForStanding(
 			Standing != nullptr, Standing ? *Standing : 0);
+
+		const bool bAuthored = AuthoredIds.Contains(SubjectId);
+		if (bAuthored)
+		{
+			++Summary.NamedCount;
+		}
+		else
+		{
+			++Summary.UnnamedCount;
+		}
+
+		// The chips count what the page draws: under Hide an unnamed person is not a row, and the
+		// roll-up row they would share is the one that shows up in UnrecordedCount.
+		if (Policy == ETerritoryUnnamedSubjectPolicy::Hide && !bAuthored)
+		{
+			continue;
+		}
 
 		switch (Band)
 		{
