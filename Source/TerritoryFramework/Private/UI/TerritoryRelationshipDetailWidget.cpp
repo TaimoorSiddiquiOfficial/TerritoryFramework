@@ -49,6 +49,14 @@ void UTerritoryRelationshipDetailWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	// The authored page is a bare Border. Left untinted it renders as the default light plate,
+	// which reads as a different product than the rest of the Dossier, so the same dark surface
+	// the other panels use is applied here as well.
+	if (UBorder* RootBorder = Cast<UBorder>(GetRootWidget()))
+	{
+		RootBorder->SetBrushColor(FLinearColor(0.043f, 0.047f, 0.055f, 0.98f));
+	}
+
 	// The Dossier builds this page and fills it in the same frame, so the first paint happens
 	// once the bindings exist rather than from data set against a half-built tree.
 	RefreshDetail();
@@ -82,11 +90,58 @@ void UTerritoryRelationshipDetailWidget::SetRelationshipDetail(
 	const TArray<FTerritoryRelationshipMemoryView>& InMemories,
 	const TArray<FText>& InConsequences)
 {
+
+	if (StoryText)
+	{
+		StoryText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+
+	if (StatusPill)
+	{
+		StatusPill->SetVisibility(ESlateVisibility::Visible);
+	}
+
+	if (DetailScroll)
+	{
+		DetailScroll->SetVisibility(ESlateVisibility::Visible);
+	}
 	Subject = InSubject;
 	Memories = InMemories;
 	Consequences = InConsequences;
 
 	RefreshDetail();
+}
+
+void UTerritoryRelationshipDetailWidget::ShowRelationshipDetailPlaceholder()
+{
+	Subject.SubjectId.Invalidate();
+
+	if (NameText)
+	{
+		NameText->SetText(LOCTEXT("RelationshipDetailNoSelection", "Select a person"));
+	}
+
+	if (RoleText)
+	{
+		RoleText->SetText(LOCTEXT("RelationshipDetailNoSelectionHint", "Choose someone in the list to read their file."));
+	}
+
+	// Everything that describes a person is hidden, but the column itself stays: the list and the
+	// search field keep the space they had before anyone was selected.
+	if (StoryText)
+	{
+		StoryText->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (StatusPill)
+	{
+		StatusPill->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (DetailScroll)
+	{
+		DetailScroll->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void UTerritoryRelationshipDetailWidget::ShowRelationshipDetail()

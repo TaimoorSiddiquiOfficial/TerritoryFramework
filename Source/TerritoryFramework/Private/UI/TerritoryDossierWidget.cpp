@@ -8,6 +8,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/EditableTextBox.h"
+#include "Styling/SlateTypes.h"
 #include "InputCoreTypes.h"
 #include "Components/TileView.h"
 #include "Components/ProgressBar.h"
@@ -110,11 +111,13 @@ void UTerritoryDossierWidget::NativeConstruct()
 		RelationshipsSearchBox->OnTextChanged.AddUniqueDynamic(
 			this, &UTerritoryDossierWidget::HandleRelationshipSearchTextChanged);
 		RelationshipsSearchBox->SetHintText(LOCTEXT("RelationshipSearchHint", "Search NPCs..."));
+
+
 	}
 
 	if (RelationshipsHintText)
 	{
-		RelationshipsHintText->SetText(LOCTEXT("RelationshipHintBar", "Esc  Back      F  Search      R  Filter"));
+		RelationshipsHintText->SetText(LOCTEXT("RelationshipHintBar", "F  Search      R  Filter      Esc  Close"));
 	}
 
 	// F and R are answered by the page itself, so any focused child button can hand them up here.
@@ -1909,15 +1912,25 @@ void UTerritoryDossierWidget::StyleRelationshipDetail()
 		}
 	}
 
-	// One panel at a time: a half-width detail column overflows its texts over the
-	// directory, and the reference reads one person at a time anyway. The Back button
-	// then returns to the directory it came from.
+	// The two halves of the screen stay on together: the directory on the left, the selected
+	// person's page on the right. Clicking a row is meant to fill the right column, not to replace
+	// the left one (the layout the user asked for), so only a genuinely narrow panel stacks them,
+	// and then the page keeps the space while the list steps aside.
+	RelationshipPanelWidth = RelationshipsDetailPanel
+		&& RelationshipsDetailPanel->GetCachedGeometry().GetLocalSize().X > 0.f
+		? RelationshipsDetailPanel->GetCachedGeometry().GetLocalSize().X
+		: RelationshipPanelWidth;
+
 	if (RelationshipsDetailPanel && RelationshipsDirectoryPanel)
 	{
 		const bool bReadingDetail = SelectedRelationshipSubject.IsValid() && !bRelationshipDetailDismissed;
-		bNarrowRelationshipPanel = bReadingDetail;
-		RelationshipsDirectoryPanel->SetVisibility(bReadingDetail ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-		RelationshipsDetailPanel->SetVisibility(bReadingDetail ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		const bool bStacked = RelationshipPanelWidth > 0.f && RelationshipPanelWidth < 640.f;
+		bNarrowRelationshipPanel = bStacked;
+
+		RelationshipsDirectoryPanel->SetVisibility(bStacked && bReadingDetail
+			? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		RelationshipsDetailPanel->SetVisibility(bStacked && !bReadingDetail
+			? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	}
 
 	if (RelStatusPill)
@@ -2015,7 +2028,7 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 	{
 		if (RelationshipDetailWidget)
 		{
-			RelationshipDetailWidget->HideRelationshipDetail();
+			RelationshipDetailWidget->ShowRelationshipDetailPlaceholder();
 		}
 		return;
 	}

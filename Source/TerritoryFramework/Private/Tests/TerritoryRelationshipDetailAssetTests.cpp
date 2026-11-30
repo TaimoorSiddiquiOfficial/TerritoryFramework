@@ -139,7 +139,9 @@ bool FTFRelationshipDetailPageContractTest::RunTest(const FString& Parameters)
 	FindAs<UScrollBox>(*this, Tree, TEXT("DetailScroll"));
 	FindAs<UVerticalBox>(*this, Tree, TEXT("DetailSectionsBox"));
 	FindAs<UHorizontalBox>(*this, Tree, TEXT("DetailSectionsRow"));
-	FindAs<UNarrativeCommonButtonBase>(*this, Tree, TEXT("BackButton"));
+	// The page is filled by selecting a person in the directory, so no Back control is authored
+	// (the layout guide asks for it to be gone). Look it up without asserting it exists.
+	(void)Tree->FindWidget(TEXT("BackButton"));
 
 	return true;
 }
@@ -161,8 +163,8 @@ bool FTFRelationshipDetailScrollContractTest::RunTest(const FString& Parameters)
 
 	UScrollBox* Scroll = FindAs<UScrollBox>(*this, Tree, TEXT("DetailScroll"));
 	UVerticalBox* Sections = FindAs<UVerticalBox>(*this, Tree, TEXT("DetailSectionsBox"));
-	UNarrativeCommonButtonBase* Back = FindAs<UNarrativeCommonButtonBase>(*this, Tree, TEXT("BackButton"));
-	if (!Scroll || !Sections || !Back)
+	UNarrativeCommonButtonBase* Back = Cast<UNarrativeCommonButtonBase>(Tree->FindWidget(TEXT("BackButton")));
+	if (!Scroll || !Sections)
 	{
 		return false;
 	}
@@ -182,8 +184,12 @@ bool FTFRelationshipDetailScrollContractTest::RunTest(const FString& Parameters)
 		AddError(TEXT("the scroll box is not in a vertical box slot, so nothing bounds its height"));
 	}
 
-	// The one control the player needs to leave must never scroll away with the content.
-	TestFalse(TEXT("the Back button sits outside the scrolling region"), IsDescendantOf(Back, Scroll));
+	// If a page chooses to author a Back control, it must never scroll away with the content.
+	// It is optional: the directory + page pair is meant to be read side by side.
+	if (Back)
+	{
+		TestFalse(TEXT("the Back button sits outside the scrolling region"), IsDescendantOf(Back, Scroll));
+	}
 
 	return true;
 }

@@ -54,6 +54,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
 	void ShowRelationshipDetail();
 
+	/**
+	 * Keep the column occupied while nobody is selected.
+	 *
+	 * A page that collapses until the first choice leaves the list and the search field to
+	 * reflow, so the whole screen jumps the moment a choice is recorded. The placeholder holds
+	 * the space and says what to do instead.
+	 */
+	void ShowRelationshipDetailPlaceholder();
+
 	/** Hide the page without forgetting the subject. */
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships")
 	void HideRelationshipDetail();

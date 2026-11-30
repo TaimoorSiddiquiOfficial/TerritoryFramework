@@ -805,6 +805,9 @@ private:
 	 */
 	FString RelationshipSearchText;
 
+	/** Last measured width of the relationship panel, used to decide stacking. */
+	float RelationshipPanelWidth = 0.f;
+
 	/** True when the subject matches the current search text (name or role, case-insensitive). */
 	bool MatchesRelationshipSearch(const struct FTerritoryRelationshipSubjectView& Row) const;
 

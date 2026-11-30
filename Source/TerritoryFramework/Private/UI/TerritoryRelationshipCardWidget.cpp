@@ -94,6 +94,14 @@ void UTerritoryRelationshipCardWidget::SetRelationshipCardSelected(bool bSelecte
 	bIsSelectedCard = bSelected;
 	RefreshCard();
 	RefreshInteractionState();
+
+	// A selected row keeps the hovered look while the pointer is elsewhere: selection is the
+	// active state of this list, so it must not fall back to the resting plate the moment the
+	// mouse leaves (user's "hover style wala colour as active").
+	if (bIsSelectedCard)
+	{
+		SetCardInteractionState(ETerritoryInteractionState::Hovered);
+	}
 }
 
 void UTerritoryRelationshipCardWidget::SetCardInteractionState(ETerritoryInteractionState State)
@@ -164,8 +172,8 @@ void UTerritoryRelationshipCardWidget::RefreshCard()
 		// Selected is a frame, not a fill: the card keeps its band colour and the surface says
 		// which one the detail panel is describing.
 		CardSurface->SetBrushColor(bIsSelectedCard
-			? FLinearColor(0.851f, 0.647f, 0.180f, 0.16f)
-			: FLinearColor(0.043f, 0.047f, 0.055f, 0.94f));
+			? FLinearColor(0.851f, 0.647f, 0.180f, 0.20f)
+			: FLinearColor(0.055f, 0.063f, 0.070f, 0.22f));
 	}
 
 	if (NameText)
