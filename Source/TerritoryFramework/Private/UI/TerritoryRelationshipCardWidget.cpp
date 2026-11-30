@@ -10,6 +10,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
+#include "UI/TerritoryRelationshipLibrary.h"
 #include "UI/TerritoryUITheme.h"
 #include "UI/TerritoryInteractionAnimation.h"
 #include "Widgets/NarrativeCommonButtonBase.h"
@@ -83,27 +84,9 @@ void UTerritoryRelationshipCardWidget::InitializeRelationshipCard(const FTerrito
 
 FLinearColor UTerritoryRelationshipCardWidget::GetBandColor(ETerritoryRelationshipBand Band)
 {
-	// The reference's own palette: an ally is green, a rival red, the unread grey. Keeping the
-	// mapping in one place means the card and the detail panel cannot drift apart.
-	switch (Band)
-	{
-	case ETerritoryRelationshipBand::Devoted:
-		return FLinearColor(0.847f, 0.702f, 0.243f, 1.f); // bright gold
-	case ETerritoryRelationshipBand::Trusted:
-		return FLinearColor(0.541f, 0.729f, 0.510f, 1.f); // green
-	case ETerritoryRelationshipBand::Friendly:
-		return FLinearColor(0.325f, 0.686f, 0.404f, 1.f); // deeper green
-	case ETerritoryRelationshipBand::Neutral:
-		return FLinearColor(0.588f, 0.639f, 0.612f, 1.f); // grey
-	case ETerritoryRelationshipBand::Suspicious:
-		return FLinearColor(0.871f, 0.639f, 0.235f, 1.f); // amber
-	case ETerritoryRelationshipBand::Hostile:
-		return FLinearColor(0.784f, 0.290f, 0.259f, 1.f); // red
-	case ETerritoryRelationshipBand::Nemesis:
-		return FLinearColor(0.588f, 0.153f, 0.180f, 1.f); // deep red
-	default:
-		return FLinearColor(0.451f, 0.494f, 0.475f, 1.f); // unread: dimmer than neutral
-	}
+	// Forwarded on purpose: the card used to carry its own table and the two drifted - Friendly
+	// was a deeper green here than in the library - so one standing could look like two.
+	return UTerritoryRelationshipLibrary::GetBandColor(Band);
 }
 
 void UTerritoryRelationshipCardWidget::SetRelationshipCardSelected(bool bSelected)

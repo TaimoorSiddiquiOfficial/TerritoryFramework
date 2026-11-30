@@ -568,6 +568,10 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelationshipsProgressText;
 
+	/** The filter chips: they belong to the directory, not to a page about one person. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UHorizontalBox> RelationshipsChipRow;
+
 	/** Optional "nothing recorded yet" copy, hidden as soon as the page has rows. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelationshipsPlaceholderText;

@@ -167,6 +167,15 @@ public:
 	static FText GetBandDisplayText(ETerritoryRelationshipBand Band);
 
 	/**
+	 * Where a standing value sits on the rail, 0..1 across the whole -150..+150 window.
+	 *
+	 * One authority for the number a meter draws: a card and a detail page that disagree about
+	 * what "25 standing" looks like are two different readings of one fact.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Territory|Relationships")
+	static float GetStandingFraction(int32 Standing);
+
+	/**
 	 * The band's colour, so a status pill, a row accent and a meter agree on what "friendly" looks like.
 	 *
 	 * Colours are authored here rather than in each widget: two reds for "hostile" is how a kit

@@ -8,10 +8,13 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "UI/TerritoryRelationshipConsequenceRowWidget.h"
 #include "UI/TerritoryRelationshipLibrary.h"
@@ -88,8 +91,9 @@ void UTerritoryRelationshipDetailWidget::SetRelationshipDetail(
 
 void UTerritoryRelationshipDetailWidget::ShowRelationshipDetail()
 {
+	// Visibility only. SetRelationshipDetail already painted the view, and rebuilding every row a
+	// second time in the same frame cost a full widget churn per selection.
 	SetVisibility(ESlateVisibility::Visible);
-	RefreshDetail();
 }
 
 void UTerritoryRelationshipDetailWidget::HideRelationshipDetail()
@@ -195,15 +199,31 @@ void UTerritoryRelationshipDetailWidget::RefreshDetail()
 
 	if (Portrait)
 	{
-		UTexture2D* const PortraitTexture = Subject.Portrait.LoadSynchronous();
-		if (PortraitTexture)
+		// Streamed, not blocking: the directory already loads its portraits asynchronously, and a
+		// synchronous load here would undo that work on the frame the player picks a card.
+		const FSoftObjectPath PortraitPath = Subject.Portrait.ToSoftObjectPath();
+		UTexture2D* const Cached = Subject.Portrait.Get();
+		if (Cached)
 		{
-			Portrait->SetBrushFromTexture(PortraitTexture, false);
+			Portrait->SetBrushFromTexture(Cached, false);
 			Portrait->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
-		else
+		else if (!PortraitPath.IsValid())
 		{
 			Portrait->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else if (PendingPortraitPath != PortraitPath)
+		{
+			// The request belongs to the subject on screen now; a late answer for the previous
+			// subject is dropped in HandlePortraitLoaded.
+			PendingPortraitPath = PortraitPath;
+			if (PortraitLoadHandle.IsValid())
+			{
+				PortraitLoadHandle->CancelHandle();
+			}
+			PortraitLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+				PortraitPath,
+				FStreamableDelegate::CreateUObject(this, &UTerritoryRelationshipDetailWidget::HandlePortraitLoaded, PortraitPath));
 		}
 	}
 
@@ -249,7 +269,9 @@ void UTerritoryRelationshipDetailWidget::RefreshDetail()
 
 	if (StandingBar)
 	{
-		const float Normalized = FMath::Clamp(static_cast<float>(Subject.Standing) / 100.f, 0.f, 1.f);
+		// The card's rail and this bar read the same fraction: a page that answers "where does this
+		// sit?" differently from the card that opened it is worse than no bar at all.
+		const float Normalized = UTerritoryRelationshipLibrary::GetStandingFraction(Subject.Standing);
 		StandingBar->SetPercent(bStandingKnown ? Normalized : 0.f);
 		StandingBar->SetFillColorAndOpacity(bStandingKnown ? BandColor : FLinearColor(0.35f, 0.38f, 0.36f, 1.f));
 	}
@@ -365,8 +387,14 @@ void UTerritoryRelationshipDetailWidget::RefreshDetail()
 
 	if (MemoriesHeaderText)
 	{
-		MemoriesHeaderText->SetText(FText::Format(
-			LOCTEXT("DetailMemoriesHeader", "Memory  |  {0} fact(s) kept"), FText::AsNumber(Subject.FactCount)));
+		// Two counts, both true: the timeline holds facts the world recorded and choices this person
+		// remembers. Saying "0 fact(s) kept" above a visible memory line reads as a bug.
+		const FText RecordedMoments = FText::Format(
+			LOCTEXT("DetailMemoriesMoments", "{0} recorded moment(s)"), FText::AsNumber(Memories.Num()));
+		MemoriesHeaderText->SetText(Subject.FactCount > 0
+			? FText::Format(LOCTEXT("DetailMemoriesHeaderWithFacts", "Memory  |  {0}  |  {1} world fact(s)"),
+				RecordedMoments, FText::AsNumber(Subject.FactCount))
+			: FText::Format(LOCTEXT("DetailMemoriesHeader", "Memory  |  {0}"), RecordedMoments));
 	}
 
 	if (MemoriesBox)
@@ -464,7 +492,72 @@ void UTerritoryRelationshipDetailWidget::RefreshDetail()
 		ConsequencesEmptyText->SetVisibility(Consequences.Num() == 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 
+	ApplyResponsiveDetailLayout();
+
 	SetVisibility(Subject.SubjectId.IsValid() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void UTerritoryRelationshipDetailWidget::ApplyResponsiveDetailLayout()
+{
+	if (!MemoriesPanel || !ConsequencesPanel)
+	{
+		return;
+	}
+
+	const float PanelWidth = GetCachedGeometry().GetLocalSize().X;
+	// Two sections of readable prose need room; below that they stack, which is what keeps a
+	// narrow viewport legible instead of squeezing both columns into nothing.
+	const bool bSideBySide = PanelWidth >= 1100.f;
+
+	UPanelWidget* const Target = bSideBySide
+		? Cast<UPanelWidget>(DetailSectionsRow)
+		: Cast<UPanelWidget>(DetailSectionsBox);
+	if (!Target)
+	{
+		return;
+	}
+
+	UVerticalBox* const Sections[] = { MemoriesPanel, ConsequencesPanel };
+	for (UVerticalBox* Section : Sections)
+	{
+		if (Section->GetParent() == Target)
+		{
+			continue;
+		}
+
+		Section->RemoveFromParent();
+		if (UHorizontalBoxSlot* RowSlot = Cast<UHorizontalBoxSlot>(Target->AddChild(Section)))
+		{
+			RowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			RowSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		}
+		else if (UVerticalBoxSlot* BoxSlot = Cast<UVerticalBoxSlot>(Section->Slot))
+		{
+			BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			BoxSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		}
+	}
+}
+
+void UTerritoryRelationshipDetailWidget::HandlePortraitLoaded(FSoftObjectPath RequestedPath)
+{
+	// A portrait that arrived for the previously selected person must not be painted over the
+	// current one - the classic stale-request bug on a list that recycles selection quickly.
+	if (RequestedPath != PendingPortraitPath || RequestedPath != Subject.Portrait.ToSoftObjectPath())
+	{
+		return;
+	}
+
+	if (!Portrait)
+	{
+		return;
+	}
+
+	if (UTexture2D* const Texture = Cast<UTexture2D>(RequestedPath.ResolveObject()))
+	{
+		Portrait->SetBrushFromTexture(Texture, false);
+		Portrait->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

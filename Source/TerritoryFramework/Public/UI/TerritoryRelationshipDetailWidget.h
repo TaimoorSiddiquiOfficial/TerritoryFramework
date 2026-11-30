@@ -14,6 +14,8 @@ class UBorder;
 class UHorizontalBox;
 class UImage;
 class UProgressBar;
+class UScrollBox;
+struct FStreamableHandle;
 class UTextBlock;
 class UWidgetAnimation;
 class UVerticalBox;
@@ -103,6 +105,24 @@ protected:
 
 	/** Paint the stored view. Safe to call before the bindings exist: it simply draws nothing. */
 	void RefreshDetail();
+
+	/**
+	 * Reads the width the page was actually given and lays the two long sections out for it.
+	 *
+	 * A 780 pixel panel cannot hold memory and consequences side by side, and squeezing them
+	 * there is what made the rows crawl over each other. Wide panels keep the reference
+	 * arrangement, narrow ones stack the sections inside the scrolling region.
+	 */
+	void ApplyResponsiveDetailLayout();
+
+	/** Portrait streamed in; ignored when the page has already moved to somebody else. */
+	void HandlePortraitLoaded(FSoftObjectPath RequestedPath);
+
+	/** The in-flight portrait request, kept so a superseded one can be cancelled. Not reflected. */
+	TSharedPtr<FStreamableHandle> PortraitLoadHandle;
+
+	/** The soft path the in-flight portrait request belongs to. */
+	FSoftObjectPath PendingPortraitPath;
 
 	UFUNCTION()
 	void HandleBackClicked();
@@ -197,6 +217,24 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> ConsequencesEmptyText;
+
+	/** The one bounded reading region: identity sits above it, the Back button below it. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> DetailScroll;
+
+	/** Holds the two long sections when the panel is too narrow for them side by side. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> DetailSectionsBox;
+
+	/** Holds the same two sections side by side when there is room for both. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UHorizontalBox> DetailSectionsRow;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> MemoriesPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> ConsequencesPanel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UNarrativeCommonButtonBase> BackButton;

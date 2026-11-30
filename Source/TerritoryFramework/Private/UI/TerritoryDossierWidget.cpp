@@ -1066,9 +1066,13 @@ void UTerritoryDossierWidget::RefreshDossier()
 	RefreshStatistics();
 	FillCollectiblesGrid();
 	FillAchievementsGrid();
-	FillRelationshipsList();
 	// The relationships page is both a directory of cards and, on an older shell, a flat list.
-	// Refreshing it here keeps the chips, the cards and the detail panel in step with the ledger.
+	// The modern page builds its own rows, so only a shell without one pays for the flat list:
+	// building both and then hiding one was two passes over the same people.
+	if (!RelationshipsDirectoryList && !RelationshipsDirectoryBox)
+	{
+		FillRelationshipsList();
+	}
 	RefreshRelationshipsPage();
 	FillLoreList();
 	RefreshDashboardPreviews();
@@ -1641,7 +1645,7 @@ void UTerritoryDossierWidget::StyleRelationshipDetail()
 
 	if (RelStatusIcon)
 	{
-		RelStatusIcon->SetBrushSize(FVector2D(15.f, 15.f));
+		RelStatusIcon->SetDesiredSizeOverride(FVector2D(15.f, 15.f));
 	}
 
 	if (RelDetailStandingText)
@@ -1663,7 +1667,7 @@ void UTerritoryDossierWidget::StyleRelationshipDetail()
 
 	if (RelFactionIcon)
 	{
-		RelFactionIcon->SetBrushSize(FVector2D(22.f, 22.f));
+		RelFactionIcon->SetDesiredSizeOverride(FVector2D(22.f, 22.f));
 	}
 
 	if (RelDetailFactionText)
@@ -1717,7 +1721,7 @@ void UTerritoryDossierWidget::StyleRelationshipDetail()
 
 	if (RelDetailPortrait)
 	{
-		RelDetailPortrait->SetBrushSize(FVector2D(140.f, 140.f));
+		RelDetailPortrait->SetDesiredSizeOverride(FVector2D(140.f, 140.f));
 	}
 
 	// The aside is a column, not a third sentence: it keeps its own width and the name
@@ -1924,6 +1928,9 @@ UTerritoryRelationshipDetailWidget* UTerritoryDossierWidget::EnsureRelationshipD
 	if (UVerticalBoxSlot* PageSlot = RelationshipsDetailStack->AddChildToVerticalBox(RelationshipDetailWidget))
 	{
 		PageSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		// The shell draws its own title row above this stack. A page that starts at y=0 prints the
+		// person's name over that title, so the reading begins just below it.
+		PageSlot->SetPadding(FMargin(0.f, 42.f, 0.f, 0.f));
 	}
 
 	// The page replaces the legacy flow entirely: every other child of the stack belongs to the
@@ -1988,6 +1995,9 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 
 	// The authored page carries the whole reading. The legacy nodes below keep working for
 	// shells that have no page class wired, and collapse when the page is present.
+	// One reading, one renderer. The authored page carries the whole detail; the legacy nodes
+	// below exist only for shells authored without a page class. Exactly one of the two runs,
+	// which is what the early return at the end of this block enforces.
 	if (UTerritoryRelationshipDetailWidget* DetailPage = EnsureRelationshipDetailWidget())
 	{
 		DetailPage->SetRelationshipDetail(Found ? *Found : FTerritoryRelationshipSubjectView(), DetailMemories, DetailConsequences);
@@ -2006,6 +2016,38 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 				}
 			}
 		}
+
+		// The directory's summary line and its filter chips describe a list of people. While the
+		// player is reading one of them they are noise on top of the reading, so they step aside.
+		if (RelationshipsProgressText)
+		{
+			RelationshipsProgressText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (RelationshipsChipRow)
+		{
+			RelationshipsChipRow->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (StatusText)
+		{
+			// "0 facts recorded" is a fact about the ledger, not about the person being read.
+			StatusText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		return;
+	}
+
+	// No page class wired: fall back to the legacy column, and put the directory header back.
+	if (RelationshipsProgressText)
+	{
+		RelationshipsProgressText->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (RelationshipsChipRow)
+	{
+		RelationshipsChipRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (StatusText)
+	{
+		StatusText->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 
 	if (RelDetailNameText)
@@ -2525,7 +2567,7 @@ UWidget* UTerritoryDossierWidget::BuildSubjectRow(const FText& Label, const FTex
 	// Draw the whole portrait inside the frame: a brush left at its texture size (256x256 here)
 	// renders as a magnified corner of the face inside a 44 pixel box.
 	PortraitImage->SetBrushFromTexture(Texture, false);
-	PortraitImage->SetBrushSize(FVector2D(PortraitSize, PortraitSize));
+	PortraitImage->SetDesiredSizeOverride(FVector2D(PortraitSize, PortraitSize));
 	PortraitImage->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
 
 	Frame->AddChild(PortraitImage);

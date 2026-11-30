@@ -1,4 +1,4 @@
-﻿// Copyright HOP TRENDY. All rights reserved.
+// Copyright HOP TRENDY. All rights reserved.
 
 #include "UI/TerritoryRelationshipLibrary.h"
 
@@ -806,10 +806,17 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 		return Memories;
 	}
 
+	// Facts need the ledger; remembered choices do not. The relationship authority keeps its own
+	// window precisely so a client can know what a character remembers about it before - or
+	// without - the evidence ledger synchronising, and an empty timeline in that window would be
+	// a lie about the campaign rather than a gap in the data.
 	const UTerritoryEvidenceLedgerSubsystem* Ledger = TerritoryRelationshipPrivate::GetLedger(WorldContextObject);
-	if (!Ledger || !Ledger->IsEvidenceLedgerReady())
+	const bool bLedgerReady = Ledger && Ledger->IsEvidenceLedgerReady();
+
+	TArray<FTerritoryEvidenceRecord> LedgerRecords;
+	if (bLedgerReady)
 	{
-		return Memories;
+		LedgerRecords = Ledger->GetEvidenceRecords();
 	}
 
 	// The campaign clock is what the ledger stamps, so "2 hours ago" is measured on the same
@@ -820,41 +827,14 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 	// Facts and remembered choices are stamped by the same campaign clock, so one formatter
 	// serves both kinds of memory. A world without a clock yet reports the raw time instead of
 	// pretending everything happened just now.
-	auto DescribeAge = [&Now](double GameTimeSeconds) -> FText
+	// One formatter for facts and remembered choices: two "ago" strings on one page is how a
+	// screen starts reading like two different applications.
+	auto DescribeAge = [WorldContextObject](double GameTimeSeconds) -> FText
 	{
-		const double Elapsed = Now > 0.0 && GameTimeSeconds > 0.0 ? Now - GameTimeSeconds : -1.0;
-		if (Elapsed < 0.0)
-		{
-			return FText::Format(
-				LOCTEXT("MemoryAtCampaignTime", "at T+{0} s"),
-				FText::AsNumber(FMath::RoundToInt(GameTimeSeconds)));
-		}
-
-		if (Elapsed < 60.0)
-		{
-			return LOCTEXT("MemoryMomentsAgo", "moments ago");
-		}
-
-		if (Elapsed < 3600.0)
-		{
-			return FText::Format(
-				LOCTEXT("MemoryMinutesAgo", "{0} min ago"),
-				FText::AsNumber(FMath::RoundToInt(Elapsed / 60.0)));
-		}
-
-		if (Elapsed < 86400.0)
-		{
-			return FText::Format(
-				LOCTEXT("MemoryHoursAgo", "{0} h ago"),
-				FText::AsNumber(FMath::RoundToInt(Elapsed / 3600.0)));
-		}
-
-		return FText::Format(
-			LOCTEXT("MemoryDaysAgo", "{0} d ago"),
-			FText::AsNumber(FMath::RoundToInt(Elapsed / 86400.0)));
+		return GetRelativeTimeText(WorldContextObject, GameTimeSeconds);
 	};
 
-	for (const FTerritoryEvidenceRecord& Record : Ledger->GetEvidenceRecords())
+	for (const FTerritoryEvidenceRecord& Record : LedgerRecords)
 	{
 		if (Record.SubjectId != SubjectId)
 		{
@@ -917,6 +897,12 @@ TArray<FTerritoryRelationshipMemoryView> UTerritoryRelationshipLibrary::BuildSub
 FText UTerritoryRelationshipLibrary::GetBandDisplayText(ETerritoryRelationshipBand Band)
 {
 	return TerritoryRelationshipPrivate::BandTextFor(Band);
+}
+
+float UTerritoryRelationshipLibrary::GetStandingFraction(const int32 Standing)
+{
+	// The card's rail and the detail page's bar are the same rail: both ask here.
+	return TerritoryRelationshipPrivate::FractionForStanding(Standing);
 }
 
 FLinearColor UTerritoryRelationshipLibrary::GetBandColor(ETerritoryRelationshipBand Band)
