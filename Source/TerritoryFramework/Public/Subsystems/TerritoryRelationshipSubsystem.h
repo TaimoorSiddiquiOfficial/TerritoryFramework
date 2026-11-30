@@ -102,6 +102,17 @@ public:
 	/** Rebuilds the derived entries from a saved (or replicated) window. */
 	void RestorePersistentState(const TArray<FTerritoryStandingChange>& InChanges);
 
+	/**
+	 * Choice contexts this campaign has already paid out, oldest first.
+	 *
+	 * The change window is bounded, so a row can be evicted while the campaign still has to
+	 * remember the choice was made; the save mirror carries these ids for that reason.
+	 */
+	const TArray<FGuid>& GetRememberedContexts() const { return AppliedContexts; }
+
+	/** Seeds the replay guards from a saved campaign, keeping the newest past the bound. */
+	void RestoreRememberedContexts(const TArray<FGuid>& InContexts);
+
 	/** How many changes the campaign window keeps before the oldest is dropped. */
 	UPROPERTY(EditDefaultsOnly, Category = "Territory|Relationships", meta = (ClampMin = "8"))
 	int32 MaxStandingChanges = 512;

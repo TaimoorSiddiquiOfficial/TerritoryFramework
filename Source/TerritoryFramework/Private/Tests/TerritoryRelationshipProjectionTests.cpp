@@ -210,8 +210,26 @@ bool FTFRelationshipStandingProjectionTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("The standing rows property is reflected"), RowsProperty)
 		&& TestNotNull(TEXT("The standing readiness flag is reflected"), FlagProperty))
 	{
-		const int32 RowsIndex = RowsProperty->GetIndexInOwner();
-		const int32 FlagIndex = FlagProperty->GetIndexInOwner();
+		// GetIndexInOwner() lives behind WITH_EDITORONLY_DATA, and this module has to compile in a
+		// non-editor game target too, so the declaration order is read by walking the property
+		// list: that order is the rule under test.
+		int32 RowsIndex = INDEX_NONE;
+		int32 FlagIndex = INDEX_NONE;
+		int32 DeclarationIndex = 0;
+		for (TFieldIterator<FProperty> It(ATerritoryWorldState::StaticClass()); It; ++It, ++DeclarationIndex)
+		{
+			if (*It == RowsProperty)
+			{
+				RowsIndex = DeclarationIndex;
+			}
+			else if (*It == FlagProperty)
+			{
+				FlagIndex = DeclarationIndex;
+			}
+		}
+
+		TestTrue(TEXT("Both properties are found while walking the class layout"),
+			RowsIndex != INDEX_NONE && FlagIndex != INDEX_NONE);
 		TestTrue(TEXT("The readiness flag is declared after its rows (RepIndex rule)"),
 			FlagIndex > RowsIndex);
 	}

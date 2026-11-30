@@ -844,6 +844,16 @@ protected:
 	UPROPERTY(SaveGame)
 	TArray<FTerritoryStandingChange> SavedStandingChanges;
 
+	/**
+	 * Replay guards as of the last save boundary.
+	 *
+	 * The standing window is bounded, so a once-per-campaign choice can lose its row while the
+	 * campaign still has to remember that it was paid. Written wherever the window itself is
+	 * mirrored, and restored with it on the authority.
+	 */
+	UPROPERTY(SaveGame)
+	TArray<FGuid> SavedStandingContexts;
+
 	/** Stable editor-authored identity for the world's Narrative persistence and replicated Territory snapshot actor. */
 	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadOnly, Category = "Territory|Identity",
 		meta = (DisplayName = "World State GUID (auto-generated)"))

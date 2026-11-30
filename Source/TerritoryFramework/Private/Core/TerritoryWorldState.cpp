@@ -1475,6 +1475,16 @@ void ATerritoryWorldState::ImportPersistentState()
 	// restore their own OwnershipData and then publish over this cached read model.
 
 	SyncSubsystemsFromReplicatedState();
+
+	// The replay guards outlive the change window, and this function already returns early
+	// without authority: a choice whose row was evicted must still refuse to pay twice.
+	if (UWorld* ImportWorld = GetWorld())
+	{
+		if (UTerritoryRelationshipSubsystem* Relationships = ImportWorld->GetSubsystem<UTerritoryRelationshipSubsystem>())
+		{
+			Relationships->RestoreRememberedContexts(SavedStandingContexts);
+		}
+	}
 }
 
 void ATerritoryWorldState::SyncSubsystemsFromReplicatedState()
@@ -1942,6 +1952,7 @@ void ATerritoryWorldState::PublishRelationshipStandings()
 	// other projections: ExportPersistentState is the save boundary and this function is
 	// the only writer of the replicated rows, so the two arrays cannot drift apart.
 	SavedStandingChanges = ReplicatedStandingChanges;
+	SavedStandingContexts = Relationships->GetRememberedContexts();
 
 	// Server-set only, and declared after the rows array, so a client applies the window
 	// before it can believe the read model is complete.

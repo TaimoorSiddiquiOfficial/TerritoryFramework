@@ -130,6 +130,88 @@ bool FTerritoryStandingChoiceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * The replay guard has to outlive the change window. A once-per-campaign choice whose row was
+ * evicted must still refuse to pay a second time after the campaign is saved and reloaded;
+ * before the guard was mirrored, the evicted row let the choice pay again.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryStandingReplayGuardPersistenceTest,
+	"TerritoryFramework.Relationships.Standing.ReplayGuardSurvivesTheChangeWindow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FTerritoryStandingReplayGuardPersistenceTest::RunTest(const FString& Parameters)
+{
+	FWorldContext Context;
+	UWorld* World = TerritoryRelationshipTests::CreateStartedWorld(Context, false);
+	if (!TestNotNull(TEXT("A server world can be created"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(World, Context); };
+
+	UTerritoryRelationshipSubsystem* Relationships = TerritoryRelationshipTests::GetRelationships(World);
+	if (!TestNotNull(TEXT("The relationship authority exists"), Relationships))
+	{
+		return false;
+	}
+
+	// A small window makes eviction reachable in a test.
+	Relationships->MaxStandingChanges = 8;
+
+	const FGuid Subject = TerritoryRelationshipTests::MakeSubject(TEXT("Hashir"));
+	const FGuid OncePerCampaign = UTerritoryRelationshipSubsystem::MakeStandingContextId(TEXT("Guard|Once"));
+
+	TestTrue(TEXT("The once-per-campaign choice is accepted"),
+		Relationships->AdjustStanding(Subject, 25, OncePerCampaign,
+			FText::FromString(TEXT("Kept their word")), FTerritoryStandingDimensions()).bSuccess);
+	TestTrue(TEXT("The choice is remembered as a replay guard"),
+		Relationships->GetRememberedContexts().Contains(OncePerCampaign));
+
+	// Push the choice out of the change window: the guard has to survive on its own.
+	for (int32 Index = 0; Index < Relationships->MaxStandingChanges + 4; ++Index)
+	{
+		Relationships->AdjustStanding(TerritoryRelationshipTests::MakeSubject(*FString::Printf(TEXT("Filler%d"), Index)),
+			1, UTerritoryRelationshipSubsystem::MakeStandingContextId(*FString::Printf(TEXT("Filler|%d"), Index)),
+			FText::GetEmpty(), FTerritoryStandingDimensions());
+	}
+
+	const TArray<FTerritoryStandingChange> Window = Relationships->GetPersistentState();
+	TestFalse(TEXT("The choice's row really left the window"),
+		Window.ContainsByPredicate([&OncePerCampaign](const FTerritoryStandingChange& Change)
+			{ return Change.ContextId == OncePerCampaign; }));
+
+	const TArray<FGuid> SavedGuards = Relationships->GetRememberedContexts();
+	TestTrue(TEXT("The guard outlived its row"), SavedGuards.Contains(OncePerCampaign));
+
+	// Save and load: a fresh world gets the window and the guards, exactly as the save mirror does.
+	FWorldContext RestoredContext;
+	UWorld* RestoredWorld = TerritoryRelationshipTests::CreateStartedWorld(RestoredContext, false);
+	ON_SCOPE_EXIT { TerritoryRelationshipTests::DestroyStartedWorld(RestoredWorld, RestoredContext); };
+
+	UTerritoryRelationshipSubsystem* Restored = TerritoryRelationshipTests::GetRelationships(RestoredWorld);
+	if (!TestNotNull(TEXT("A restored world has a relationship authority"), Restored))
+	{
+		return false;
+	}
+
+	Restored->RestorePersistentState(Window);
+	Restored->RestoreRememberedContexts(SavedGuards);
+
+	const int32 StandingBefore = Restored->GetStanding(Subject);
+	const int32 RecordedBefore = Restored->GetRecordedChangeCount();
+
+	const FTerritoryStandingMutationResult Replay = Restored->AdjustStanding(Subject, 25, OncePerCampaign,
+		FText::FromString(TEXT("Kept their word")), FTerritoryStandingDimensions());
+
+	// A replay is reported as handled (the caller's request was answered) but flagged, and the
+	// two assertions that matter are the effects: nothing moves and nothing is recorded.
+	TestTrue(TEXT("The replayed once-per-campaign choice is refused as already applied"), Replay.bAlreadyApplied);
+	TestEqual(TEXT("The replay does not move standing"), Restored->GetStanding(Subject), StandingBefore);
+	TestEqual(TEXT("The replay records no change"), Restored->GetRecordedChangeCount(), RecordedBefore);
+
+	return true;
+}
+
 /** Standing is clamped, and a clamped no-op is refused instead of recorded as a change. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerritoryStandingClampTest,
 	"TerritoryFramework.Relationships.Standing.ClampsAtTheConfiguredLimit",

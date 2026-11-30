@@ -374,6 +374,10 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
 			&SaveReloadDebugActiveAssault));
 
+	// The engine declares the localization preview switch under WITH_EDITOR, while this block
+	// only excludes Shipping. A Development game, client or server target compiles with
+	// WITH_EDITOR=0, so these call sites carry the editor guard themselves.
+#if WITH_EDITOR
 	/**
 	 * The editor loads a project's compiled game text only for the localization
 	 * preview, and the engine exposes that switch to the editor UI alone: neither
@@ -406,6 +410,7 @@ namespace
 		TEXT("Development-only: load a culture's compiled game text into the editor so widgets can be read in that language. Usage: Territory.Debug.GameLocalizationPreview <pt-PT|pt-BR|...|off>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
 			&SetGameLocalizationPreview));
+#endif // WITH_EDITOR
 }
 #endif
 

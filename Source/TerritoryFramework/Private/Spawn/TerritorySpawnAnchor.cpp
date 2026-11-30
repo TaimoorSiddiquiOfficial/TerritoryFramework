@@ -178,6 +178,15 @@ void ATerritorySpawnAnchor::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	}
 }
 
+#endif // WITH_EDITOR
+
+/**
+ * Runtime symbol on purpose.
+ *
+ * `ResolveLayers()` asks this question on every resolve and runs in a game world too, so the
+ * definition has to exist in a non-editor target; only the body is editor-specific. Keeping the
+ * whole function inside WITH_EDITOR linked a game build against a symbol that was never compiled.
+ */
 bool ATerritorySpawnAnchor::IsInAuthoringDraft() const
 {
 #if WITH_EDITOR
@@ -199,6 +208,7 @@ bool ATerritorySpawnAnchor::IsInAuthoringDraft() const
 #endif
 }
 
+#if WITH_EDITOR
 void ATerritorySpawnAnchor::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);

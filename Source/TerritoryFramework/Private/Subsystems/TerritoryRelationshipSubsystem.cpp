@@ -277,6 +277,29 @@ void UTerritoryRelationshipSubsystem::RestorePersistentState(const TArray<FTerri
 	bStandingKnown = true;
 }
 
+void UTerritoryRelationshipSubsystem::RestoreRememberedContexts(const TArray<FGuid>& InContexts)
+{
+	AppliedContexts.Reset();
+
+	if (MaxRememberedContexts <= 0)
+	{
+		return;
+	}
+
+	for (const FGuid& ContextId : InContexts)
+	{
+		if (ContextId.IsValid() && !AppliedContexts.Contains(ContextId))
+		{
+			AppliedContexts.Add(ContextId);
+		}
+	}
+
+	if (AppliedContexts.Num() > MaxRememberedContexts)
+	{
+		AppliedContexts.RemoveAt(0, AppliedContexts.Num() - MaxRememberedContexts, EAllowShrinking::No);
+	}
+}
+
 void UTerritoryRelationshipSubsystem::RememberAppliedContext(const FGuid& ContextId)
 {
 	if (!ContextId.IsValid() || MaxRememberedContexts <= 0)
