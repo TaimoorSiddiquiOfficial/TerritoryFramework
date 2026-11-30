@@ -7,6 +7,8 @@
 #include "Components/ListView.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/EditableTextBox.h"
+#include "InputCoreTypes.h"
 #include "Components/TileView.h"
 #include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
@@ -100,6 +102,23 @@ void UTerritoryDossierWidget::NativeConstruct()
 	// widget is wide enough for them, and NativeTick re-checks whenever that answer changes.
 	LastDashboardWidth = -1.f;
 	UpdateDashboardResponsiveness();
+
+	// The search box filters as the player types; no commit step, because a directory that waits
+	// for Enter looks broken in a menu that answers every other key immediately.
+	if (RelationshipsSearchBox)
+	{
+		RelationshipsSearchBox->OnTextChanged.AddUniqueDynamic(
+			this, &UTerritoryDossierWidget::HandleRelationshipSearchTextChanged);
+		RelationshipsSearchBox->SetHintText(LOCTEXT("RelationshipSearchHint", "Search NPCs..."));
+	}
+
+	if (RelationshipsHintText)
+	{
+		RelationshipsHintText->SetText(LOCTEXT("RelationshipHintBar", "Esc  Back      F  Search      R  Filter"));
+	}
+
+	// F and R are answered by the page itself, so any focused child button can hand them up here.
+	SetIsFocusable(true);
 	if (DossierReveal)
 	{
 		PlayAnimation(DossierReveal);
@@ -1481,12 +1500,29 @@ void UTerritoryDossierWidget::RefreshRelationshipsPage()
 	StyleRelationshipsPage();
 
 	const TArray<FTerritoryRelationshipSubjectView> AllRows = UTerritoryRelationshipLibrary::BuildSubjectRows(this);
-	const TArray<FTerritoryRelationshipSubjectView> Rows = FilterRelationshipRows(AllRows);
+	const TArray<FTerritoryRelationshipSubjectView> ChipRows = FilterRelationshipRows(AllRows);
+	const TArray<FTerritoryRelationshipSubjectView> Rows = FilterRelationshipRowsBySearch(ChipRows);
 
 	if (RelationshipsDirectoryProgressText)
 	{
-		RelationshipsDirectoryProgressText->SetText(FText::Format(
-			LOCTEXT("RelationshipDirectoryShown", "{0} of {1} known person(s) shown"),
+		// The header carries the compact count the reference layout uses; the sentence that spells
+		// out what the count means moves into the tooltip, so the number stays honest without
+		// eating the width the directory needs.
+		if (Rows.Num() == 0 && !RelationshipSearchText.IsEmpty())
+		{
+			RelationshipsDirectoryProgressText->SetText(FText::Format(
+				LOCTEXT("RelationshipDirectoryNoSearchMatch", "No one matches \"{0}\""),
+				FText::FromString(RelationshipSearchText)));
+		}
+		else
+		{
+			RelationshipsDirectoryProgressText->SetText(FText::Format(
+				LOCTEXT("RelationshipDirectoryCount", "{0} / {1}"),
+				FText::AsNumber(Rows.Num()), FText::AsNumber(AllRows.Num())));
+		}
+
+		RelationshipsDirectoryProgressText->SetToolTipText(FText::Format(
+			LOCTEXT("RelationshipDirectoryShownTooltip", "{0} of {1} known person(s) shown"),
 			FText::AsNumber(Rows.Num()), FText::AsNumber(AllRows.Num())));
 	}
 
@@ -2357,6 +2393,82 @@ void UTerritoryDossierWidget::RefreshRelationshipDetail()
 				: ESlateVisibility::Collapsed);
 		}
 	}
+}
+
+bool UTerritoryDossierWidget::MatchesRelationshipSearch(const FTerritoryRelationshipSubjectView& Row) const
+{
+	// The rule itself lives in the library so it can be tested without a world; this page only
+	// remembers what the player typed.
+	return UTerritoryRelationshipLibrary::SubjectMatchesSearch(Row, RelationshipSearchText);
+}
+
+void UTerritoryDossierWidget::SetRelationshipSearchText(const FText& SearchText)
+{
+	const FString Trimmed = SearchText.ToString().TrimStartAndEnd();
+	if (RelationshipSearchText == Trimmed)
+	{
+		return;
+	}
+
+	RelationshipSearchText = Trimmed;
+	RefreshRelationshipsPage();
+
+	// Keep the authored field in step when the filter is driven from script or Blueprint. The
+	// guard above stops this from bouncing back through OnTextChanged.
+	if (RelationshipsSearchBox && !RelationshipsSearchBox->GetText().ToString().Equals(Trimmed))
+	{
+		RelationshipsSearchBox->SetText(FText::FromString(Trimmed));
+	}
+}
+
+TArray<FTerritoryRelationshipSubjectView> UTerritoryDossierWidget::FilterRelationshipRowsBySearch(
+	const TArray<FTerritoryRelationshipSubjectView>& Rows) const
+{
+	return UTerritoryRelationshipLibrary::FilterSubjectRowsBySearch(Rows, RelationshipSearchText);
+}
+
+void UTerritoryDossierWidget::HandleRelationshipSearchTextChanged(const FText& Text)
+{
+	RelationshipSearchText = Text.ToString().TrimStartAndEnd();
+	RefreshRelationshipsPage();
+}
+
+void UTerritoryDossierWidget::HandleRelationshipSearchChanged(const FText& Text, ETextCommit::Type CommitMethod)
+{
+	RelationshipSearchText = Text.ToString().TrimStartAndEnd();
+	RefreshRelationshipsPage();
+}
+
+void UTerritoryDossierWidget::CycleRelationshipFilter()
+{
+	const ETerritoryRelationshipFilter Next =
+		RelationshipsFilter == ETerritoryRelationshipFilter::All ? ETerritoryRelationshipFilter::Allies
+		: RelationshipsFilter == ETerritoryRelationshipFilter::Allies ? ETerritoryRelationshipFilter::Rivals
+		: RelationshipsFilter == ETerritoryRelationshipFilter::Rivals ? ETerritoryRelationshipFilter::Trusted
+		: ETerritoryRelationshipFilter::All;
+
+	HandleRelationshipFilterClicked(Next);
+}
+
+FReply UTerritoryDossierWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+
+	// Two keys the footer advertises, answered here so the footer never promises something the
+	// page does not do. Esc stays with CommonUI's back path.
+	if (Key == EKeys::R)
+	{
+		CycleRelationshipFilter();
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::F && RelationshipsSearchBox)
+	{
+		RelationshipsSearchBox->SetKeyboardFocus();
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
 void UTerritoryDossierWidget::HandleRelationshipFilterClicked(ETerritoryRelationshipFilter Filter)

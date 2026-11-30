@@ -38,7 +38,8 @@ public class TerritoryFramework : ModuleRules
 			"Projects",
 			"HairStrandsCore",
 			"ZoneGraph",
-			"ZoneGraphAnnotations"
+			"ZoneGraphAnnotations",
+			"InputCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -10,6 +10,7 @@
 #include "UI/TerritoryRelationshipTypes.h"
 #include "TerritoryDossierWidget.generated.h"
 
+class UEditableTextBox;
 class UTextBlock;
 class UVerticalBox;
 class UWidgetSwitcher;
@@ -572,6 +573,17 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<class UHorizontalBox> RelationshipsChipRow;
 
+	/**
+	 * Free-text filter over the directory. Matches the subject name and the role text, so a player
+	 * can type "hashir" or "leader" and still land on the person they mean.
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<class UEditableTextBox> RelationshipsSearchBox;
+
+	/** Optional footer that spells out the keys this page answers to. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelationshipsHintText;
+
 	/** Optional "nothing recorded yet" copy, hidden as soon as the page has rows. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> RelationshipsPlaceholderText;
@@ -785,6 +797,41 @@ private:
 
 	/** Wires one filter chip: its label comes from C++ so the page is localised in one place. */
 	void BindRelationshipFilterButton(UNarrativeCommonButtonBase* Button, ETerritoryRelationshipFilter Filter);
+
+
+	/**
+	 * The search filter the player typed, kept as typed text rather than a name so a partial word
+	 * still matches. Empty means "no filter".
+	 */
+	FString RelationshipSearchText;
+
+	/** True when the subject matches the current search text (name or role, case-insensitive). */
+	bool MatchesRelationshipSearch(const struct FTerritoryRelationshipSubjectView& Row) const;
+
+	/** Keeps only the rows whose name, role or last fact matches the search text. */
+	TArray<struct FTerritoryRelationshipSubjectView> FilterRelationshipRowsBySearch(
+		const TArray<struct FTerritoryRelationshipSubjectView>& Rows) const;
+
+	/** Live filter: every keystroke re-filters the directory, no commit needed. */
+	UFUNCTION()
+	void HandleRelationshipSearchTextChanged(const FText& Text);
+
+	/** Chips cycle in the authored order so the footer's R key has one honest meaning. */
+	void CycleRelationshipFilter();
+
+	/**
+	 * Set the directory search from script or Blueprint, the way the journal takes its operations
+	 * filter. Handy for a tutorial that highlights a person, and it is what the runtime receipt for
+	 * this filter drives.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Territory|Dossier")
+	void SetRelationshipSearchText(const FText& SearchText);
+
+	UFUNCTION()
+	void HandleRelationshipSearchChanged(const FText& Text, ETextCommit::Type CommitMethod);
+
+	/** F jumps to the search box, R cycles the chips, Esc belongs to CommonUI's back path. */
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void HandleRelationshipFilterClicked(ETerritoryRelationshipFilter Filter);
 	/**

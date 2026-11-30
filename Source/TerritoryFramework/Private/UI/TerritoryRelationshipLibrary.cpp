@@ -228,6 +228,40 @@ TArray<FTerritoryRelationshipFactionView> UTerritoryRelationshipLibrary::BuildFa
 	return Rows;
 }
 
+bool UTerritoryRelationshipLibrary::SubjectMatchesSearch(
+	const FTerritoryRelationshipSubjectView& Row, const FString& SearchText)
+{
+	if (SearchText.IsEmpty())
+	{
+		return true;
+	}
+
+	return Row.SubjectName.ToString().Contains(SearchText, ESearchCase::IgnoreCase)
+		|| Row.RoleText.ToString().Contains(SearchText, ESearchCase::IgnoreCase)
+		|| Row.LastFactText.ToString().Contains(SearchText, ESearchCase::IgnoreCase);
+}
+
+TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::FilterSubjectRowsBySearch(
+	const TArray<FTerritoryRelationshipSubjectView>& Rows, const FString& SearchText)
+{
+	if (SearchText.IsEmpty())
+	{
+		return Rows;
+	}
+
+	TArray<FTerritoryRelationshipSubjectView> Kept;
+	Kept.Reserve(Rows.Num());
+	for (const FTerritoryRelationshipSubjectView& Row : Rows)
+	{
+		if (SubjectMatchesSearch(Row, SearchText))
+		{
+			Kept.Add(Row);
+		}
+	}
+
+	return Kept;
+}
+
 TArray<FTerritoryRelationshipSubjectView> UTerritoryRelationshipLibrary::BuildSubjectRows(
 	const UObject* WorldContextObject)
 {

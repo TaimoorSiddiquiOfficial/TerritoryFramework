@@ -175,7 +175,7 @@ bool FTFRelationshipDetailScrollContractTest::RunTest(const FString& Parameters)
 	if (const UVerticalBoxSlot* ScrollSlot = Cast<UVerticalBoxSlot>(Scroll->Slot))
 	{
 		TestTrue(TEXT("the scroll box is given a Fill slot rather than an automatic one"),
-			ScrollSlot->Size.SizeRule == ESlateSizeRule::Fill);
+			ScrollSlot->GetSize().SizeRule == ESlateSizeRule::Fill);
 	}
 	else
 	{

@@ -35,6 +35,19 @@ public:
 	/** Subject rows: what the campaign recorded about each stable subject identity. */
 	UFUNCTION(BlueprintCallable, Category = "Territory|Relationships",
 		meta = (WorldContext = "WorldContextObject", DisplayName = "Build Relationship Subject Rows"))
+	/**
+	 * True when the subject matches the player's search text.
+	 *
+	 * Name, role and the last remembered fact are all searched, case-insensitively: a player who
+	 * types "hashir", "leader" or "castle" has to land on the person they mean, and no page-level
+	 * widget state is involved, so this is testable without a world.
+	 */
+	static bool SubjectMatchesSearch(const FTerritoryRelationshipSubjectView& Row, const FString& SearchText);
+
+	/** Keeps the rows that match. Empty search text returns the input untouched. */
+	static TArray<FTerritoryRelationshipSubjectView> FilterSubjectRowsBySearch(
+		const TArray<FTerritoryRelationshipSubjectView>& Rows, const FString& SearchText);
+
 	static TArray<FTerritoryRelationshipSubjectView> BuildSubjectRows(const UObject* WorldContextObject);
 
 	/**
